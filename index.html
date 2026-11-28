@@ -2135,7 +2135,21 @@ function lassoUp(){
   if(LS.phase==='floating'){LS.dragging=false;LS.resize=null;hitCanvas.style.cursor='crosshair';return;}
   if(LS.phase!=='lasso')return;
   const path=LS.path;LS.path=[];LS.phase='idle';lassoClearOverlay();
-  if(path.length>=3)liftSelection(path);
+  let ex0=1e9,ey0=1e9,ex1=-1e9,ey1=-1e9;
+  for(const q of path){ex0=Math.min(ex0,q.x);ex1=Math.max(ex1,q.x);ey0=Math.min(ey0,q.y);ey1=Math.max(ey1,q.y);}
+  if(path.length<3||Math.max(ex1-ex0,ey1-ey0)<8/S.scale){          // chạm 1 cái (không khoanh) → chọn cả nét dưới ngón tay/con trỏ
+    if(path.length)selectStrokeAt(path[0].x,path[0].y);return;
+  }
+  liftSelection(path);
+}
+function selectStrokeAt(x,y){
+  const rec=findStrokeRecAt(x,y);
+  let ok=false;
+  if(rec)ok=liftRecord(rec);
+  else{const comp=findStrokeAt(x,y);if(comp){liftComponent(comp);ok=true;}}
+  if(!ok){showToast('⚠️ Không có nét nào ở đây');return;}
+  document.getElementById('lasso-bar').classList.add('show');
+  showToast('✋ Đã chọn cả nét • Kéo để dời • Kéo chấm góc để đổi cỡ');
 }
 function liftSelection(path){
   const W=drawCanvas.width,H=drawCanvas.height;
@@ -2528,7 +2542,7 @@ function setTool(tool){
   const btn=document.getElementById('btn-'+tool);if(btn)btn.classList.add('active');
   shapeDirty=true;requestRender();updateSelectionUI();
   if(tool==='move'){hitCanvas.style.cursor='pointer';showHint('move','👆 Nhấn vòng để chọn → kéo/resize');setTimeout(hideHint,3000);}
-  else if(tool==='lasso'){hitCanvas.style.cursor='crosshair';showHint('move','⭕ Khoanh quanh nét vẽ → kéo để dời');setTimeout(hideHint,3500);}
+  else if(tool==='lasso'){hitCanvas.style.cursor='crosshair';showHint('move','👆 Chạm vào nét để chọn cả nét • hoặc khoanh vùng');setTimeout(hideHint,3500);}
   else if(['line','rect','triangle','rightTri','arrow','grid','circle'].includes(tool))hitCanvas.style.cursor='crosshair';
   else if(tool==='eraser'){hitCanvas.style.cursor='cell';hideHint();}
   else{hitCanvas.style.cursor='crosshair';hideHint();}
