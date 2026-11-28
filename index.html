@@ -101,6 +101,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   cursor:pointer;background:var(--accent);color:#000}
 .hp-del{border:none;border-radius:5px;padding:4px 7px;font-size:10px;font-weight:700;
   cursor:pointer;background:rgba(255,77,109,.1);color:var(--red);border:1px solid rgba(255,77,109,.3)}
+.hp-device{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface2);border-radius:6px;padding:6px 10px}
+.hp-device-label{font-size:10px;color:var(--muted);font-family:var(--mono);letter-spacing:1px}
+.hp-device-label b{color:var(--green);font-size:12px;letter-spacing:2px}
+.hp-device-btn{border:none;border-radius:5px;padding:4px 8px;font-size:10px;font-weight:700;cursor:pointer;background:rgba(0,229,255,.12);color:var(--accent);font-family:var(--mono)}
 .hp-empty{font-size:11px;color:var(--muted);text-align:center;padding:10px 0}
 .hp-storage-bar{background:var(--surface2);border-radius:4px;height:4px;overflow:hidden}
 .hp-storage-fill{height:100%;border-radius:4px;background:linear-gradient(90deg,var(--green),var(--orange));transition:width .3s}
@@ -413,7 +417,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     "exam_drawings":  { ".read": true, ".write": true },
     "exam_bg_images": { ".read": true, ".write": true },
     "exam_gallery":   { ".read": true, ".write": true },
-    "exam_index":     { ".read": true, ".write": true, ".indexOn": ["updated_at"] }
+    "exam_devices":   {
+      ".read": true, ".write": true,
+      "$device": { ".indexOn": ["updated_at"] }
+    }
   }
 }</div>
     <div class="sql-actions">
@@ -450,7 +457,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   <div id="history-panel">
     <div class="hp-header">
       <div class="hp-title">// HISTORY</div>
-      <div class="hp-count" id="hp-count">0/10</div>
+      <div class="hp-count" id="hp-count">0/30</div>
+    </div>
+    <div class="hp-device">
+      <span class="hp-device-label">MÃ MÁY: <b id="hp-device-id">----</b></span>
+      <span style="display:flex;gap:4px">
+        <button class="hp-device-btn" onclick="copyDeviceId()">COPY</button>
+        <button class="hp-device-btn" onclick="changeDeviceId()">ĐỔI MÃ</button>
+      </span>
     </div>
     <div class="hp-storage-label">
       <span>LocalStorage</span>
@@ -688,6 +702,7 @@ try {
    /exam_sessions/{sid}            → thông tin phiên + nét vẽ
    /exam_bg_images/{sid}/p{n}      → ảnh nền từng trang
    /exam_gallery/{sid}/p{n}        → ảnh đã xuất ở gallery
+   /exam_devices/{mã máy}/{sid}    → chỉ mục lịch sử riêng của từng máy
    (key dạng "p1","p2"... để Firebase không tự biến object thành array) */
 
 /* ══════════════════════════════════════════════════
@@ -762,7 +777,7 @@ async function cloudLoad(sessionId, light = false) {
 }
 
 /* Lưu thông tin phiên + CHỈ những trang có nét vẽ mới thay đổi (nhẹ, nhanh)
-   + cập nhật chỉ mục lịch sử (exam_index) để máy khác thấy được */
+   + cập nhật chỉ mục lịch sử (exam_devices/{mã máy}) để lịch sử không lẫn giữa các máy */
 async function cloudSaveSession(sessionId, payload) {
   try {
     const base = `exam_sessions/${sessionId}`;
@@ -777,7 +792,8 @@ async function cloudSaveSession(sessionId, payload) {
     for (const [n, st] of Object.entries(payload.pageStates || {})) {
       u[`exam_drawings/${sessionId}/p${n}`] = fbClean(st);
     }
-    u[`exam_index/${sessionId}`] = {
+    u[`${base}/device`] = getDeviceId();
+    u[`exam_devices/${getDeviceId()}/${sessionId}`] = {
       updated_at: Date.now(),
       pages: (payload.pages || []).length,
       mode: payload.mode || 'images'
@@ -797,7 +813,7 @@ async function cloudDeleteSession(sessionId) {
       db.ref(`exam_drawings/${sessionId}`).remove(),
       db.ref(`exam_bg_images/${sessionId}`).remove(),
       db.ref(`exam_gallery/${sessionId}`).remove(),
-      db.ref(`exam_index/${sessionId}`).remove(),
+      db.ref(`exam_devices/${getDeviceId()}/${sessionId}`).remove(),
     ]);
   } catch(e) { console.error('[cloudDelete]', e); }
 }
@@ -873,7 +889,7 @@ async function testConnection() {
       Promise.all([
         db.ref('exam_sessions/__ping__').get(),
         db.ref('exam_drawings/__ping__').get(),
-        db.ref('exam_index/__ping__').get()
+        db.ref('exam_devices/__ping__').get()
       ]),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))
     ]);
@@ -915,11 +931,11 @@ function getLocalHistory() {
 }
 function saveLocalHistory(arr) { localStorage.setItem(HISTORY_KEY, JSON.stringify(arr)); }
 
-/* Lịch sử lấy từ Firebase (exam_index) → đổi máy vẫn thấy toàn bộ bài đã làm */
+/* Lịch sử lấy từ Firebase theo MÃ MÁY (exam_devices) */
 async function syncHistoryFromCloud() {
   if (!db) return [];
   try {
-    const snap = await db.ref('exam_index').orderByChild('updated_at').limitToLast(MAX_HISTORY).get();
+    const snap = await db.ref(`exam_devices/${getDeviceId()}`).orderByChild('updated_at').limitToLast(MAX_HISTORY).get();
     const arr = [];
     snap.forEach(c => {
       if (c.key === '__ping__') return;
@@ -1023,11 +1039,48 @@ async function _deleteSession(sid) {
 ══════════════════════════════════════════════════ */
 window._currentSessionId = localStorage.getItem('examdraw_session_id') || null;
 
-function generateSessionId() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let id = '';
-  for (let i = 0; i < 6; i++) id += chars[Math.floor(Math.random() * chars.length)];
+const ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function randId(n) { let id = ''; for (let i = 0; i < n; i++) id += ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]; return id; }
+
+/* ── MÃ MÁY: mỗi máy có 1 mã riêng, lưu trong trình duyệt ──
+   • Lịch sử trên cloud được tách theo mã máy → máy này không thấy/không lẫn bài của máy khác
+   • Mã phiên = [mã máy 4 ký tự] + [4 ký tự ngẫu nhiên] → không bao giờ trùng giữa các máy
+   • Muốn xem lại bài của máy cũ trên máy mới: bấm "ĐỔI MÃ" và nhập mã máy cũ */
+const DEVICE_KEY = 'examdraw_device_id';
+function getDeviceId() {
+  let id = localStorage.getItem(DEVICE_KEY);
+  if (!id || !/^[A-Z0-9]{4,8}$/.test(id)) {
+    id = randId(4);
+    localStorage.setItem(DEVICE_KEY, id);
+  }
   return id;
+}
+function updateDeviceUI() {
+  const el = document.getElementById('hp-device-id');
+  if (el) el.textContent = getDeviceId();
+}
+function copyDeviceId() {
+  const id = getDeviceId();
+  (navigator.clipboard ? navigator.clipboard.writeText(id) : Promise.reject())
+    .then(() => showToast('📋 Đã copy mã máy: ' + id))
+    .catch(() => showToast('Mã máy: ' + id));
+}
+async function changeDeviceId() {
+  const cur = getDeviceId();
+  const input = (prompt(`Mã máy hiện tại: ${cur}\n\nNhập mã máy khác (4-8 ký tự chữ/số) để xem lịch sử của máy đó.\nBài mới từ giờ sẽ lưu theo mã này.`, '') || '').trim().toUpperCase();
+  if (!input || input === cur) return;
+  if (!/^[A-Z0-9]{4,8}$/.test(input)) { showToast('⚠️ Mã phải gồm 4-8 ký tự chữ/số, không dấu'); return; }
+  localStorage.setItem(DEVICE_KEY, input);
+  updateDeviceUI();
+  showLoading('Đang tải lịch sử máy ' + input + '...');
+  saveLocalHistory([]);
+  await syncHistoryFromCloud();
+  hideLoading();
+  showToast('✅ Đã chuyển sang mã máy ' + input);
+}
+
+function generateSessionId() {
+  return getDeviceId().slice(0, 4).padEnd(4, 'X') + randId(4);
 }
 
 function updateCloudStatus(state, msg) {
@@ -1086,7 +1139,7 @@ function newSession() {
 
 async function joinSession() {
   const input = document.getElementById('session-input').value.trim().toUpperCase();
-  if (input.length < 4) { showToast('⚠️ Nhập mã phiên (6 ký tự)'); return; }
+  if (input.length < 4) { showToast('⚠️ Nhập mã phiên (8 ký tự)'); return; }
   showLoading('Đang tải phiên ' + input + '...');
   const data = await cloudLoad(input, true);
   hideLoading();
@@ -2219,6 +2272,7 @@ document.addEventListener('keydown',e=>{
 
 if(!window._currentSessionId)newSession();
 
+updateDeviceUI();
 testConnection().then(async ok=>{
   if(!ok){loadHistoryList();return;}
   const hist=await syncHistoryFromCloud();
