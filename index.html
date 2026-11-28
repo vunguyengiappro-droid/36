@@ -540,6 +540,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   <div id="mode-hint"></div>
   <div id="ctx-menu">
     <button class="mv" onmousedown="startCtxDrag(event)">✋ Di chuyển<small>giữ &amp; kéo</small></button>
+    <button onclick="startCtxResize()">↔ Chỉnh kích thước<small>kéo góc</small></button>
     <button class="del" onclick="ctxDelete()">🗑 Xóa nét này</button>
   </div>
   <div id="lasso-bar">
@@ -1308,7 +1309,7 @@ const drawCtx     = drawCanvas.getContext('2d');
 const shapeCtx    = shapeCanvas.getContext('2d');
 const wrapper     = document.getElementById('transform-wrapper');
 /* Trạng thái công cụ DỜI NÉT (lasso) */
-const LS = { phase:'idle', path:[], el:null, ox:0, oy:0, x:0, y:0, w:0, h:0, dragging:false, offX:0, offY:0, overlay:null, recs:[] };
+const LS = { phase:'idle', path:[], el:null, ox:0, oy:0, x:0, y:0, w:0, h:0, dragging:false, offX:0, offY:0, overlay:null, recs:[], s:1, resize:null, noHandles:false, hs:null };
 const canvasArea  = document.getElementById('canvas-area');
 const app         = document.getElementById('app');
 const uploadScreen= document.getElementById('upload-screen');
@@ -2076,15 +2077,38 @@ function lassoDrawPath(){
   ctx.strokeStyle='#00e5ff';ctx.fillStyle='rgba(0,229,255,.08)';
   lassoPathTo(ctx,LS.path);ctx.fill();ctx.stroke();ctx.restore();
 }
+function lassoHandles(show){
+  if(!LS.hs){
+    LS.hs=[0,1,2,3].map(()=>{const d=document.createElement('div');
+      d.style.cssText='position:absolute;pointer-events:none;background:#00e5ff;border:2px solid #fff;border-radius:50%;box-sizing:border-box;display:none';
+      wrapper.insertBefore(d,hitCanvas);return d;});
+  }
+  const W=LS.w*LS.s,H=LS.h*LS.s,sz=Math.max(14/S.scale,7),pts=[[LS.x,LS.y],[LS.x+W,LS.y],[LS.x,LS.y+H],[LS.x+W,LS.y+H]];
+  LS.hs.forEach((d,i)=>{
+    d.style.display=show?'block':'none';if(!show)return;
+    d.style.width=d.style.height=sz+'px';d.style.borderWidth=Math.max(1,2/S.scale)+'px';
+    d.style.left=(pts[i][0]-sz/2)+'px';d.style.top=(pts[i][1]-sz/2)+'px';
+  });
+}
 function lassoPlace(){
   if(!LS.el)return;
   LS.el.style.left=LS.x+'px';LS.el.style.top=LS.y+'px';
+  LS.el.style.width=(LS.w*LS.s)+'px';LS.el.style.height=(LS.h*LS.s)+'px';
+  lassoHandles(LS.phase==='floating'&&!LS.noHandles);
   LS.el.style.outlineWidth=Math.max(1,2/S.scale)+'px';LS.el.style.outlineOffset=Math.max(2,3/S.scale)+'px';
 }
 function lassoDown(x,y){
   if(LS.phase==='floating'){
-    const pad=14/S.scale;                                   // vùng chạm rộng hơn cho ngón tay
-    if(x>=LS.x-pad&&x<=LS.x+LS.w+pad&&y>=LS.y-pad&&y<=LS.y+LS.h+pad){
+    const pad=14/S.scale,W=LS.w*LS.s,H=LS.h*LS.s;           // vùng chạm rộng hơn cho ngón tay
+    const cs=[[LS.x,LS.y],[LS.x+W,LS.y],[LS.x,LS.y+H],[LS.x+W,LS.y+H]];
+    for(let i=0;i<4;i++){                                   // chạm vào chấm góc → đổi kích thước (giữ nguyên tỉ lệ, neo góc đối diện)
+      if(Math.hypot(x-cs[i][0],y-cs[i][1])<=pad*1.3){
+        const a=cs[3-i];
+        LS.resize={ax:a[0],ay:a[1],i,s0:LS.s,d0:Math.max(1,Math.hypot(x-a[0],y-a[1]))};
+        hitCanvas.style.cursor=(i===0||i===3)?'nwse-resize':'nesw-resize';return;
+      }
+    }
+    if(x>=LS.x-pad&&x<=LS.x+W+pad&&y>=LS.y-pad&&y<=LS.y+H+pad){
       LS.dragging=true;LS.offX=x-LS.x;LS.offY=y-LS.y;hitCanvas.style.cursor='grabbing';return;
     }
     commitLasso();                                          // chạm ra ngoài → đặt xuống, rồi khoanh vùng mới
@@ -2093,6 +2117,12 @@ function lassoDown(x,y){
 }
 function lassoMove(x,y){
   if(LS.phase==='floating'){
+    if(LS.resize){
+      const r=LS.resize,ns=Math.max(0.1,Math.min(12,r.s0*Math.hypot(x-r.ax,y-r.ay)/r.d0));
+      const W=LS.w*ns,H=LS.h*ns;
+      LS.s=ns;LS.x=(r.i===0||r.i===2)?r.ax-W:r.ax;LS.y=(r.i===0||r.i===1)?r.ay-H:r.ay;
+      lassoPlace();return;
+    }
     if(!LS.dragging)return;
     LS.x=x-LS.offX;LS.y=y-LS.offY;lassoPlace();return;
   }
@@ -2102,7 +2132,7 @@ function lassoMove(x,y){
   LS.path.push({x,y});lassoDrawPath();
 }
 function lassoUp(){
-  if(LS.phase==='floating'){LS.dragging=false;hitCanvas.style.cursor='crosshair';return;}
+  if(LS.phase==='floating'){LS.dragging=false;LS.resize=null;hitCanvas.style.cursor='crosshair';return;}
   if(LS.phase!=='lasso')return;
   const path=LS.path;LS.path=[];LS.phase='idle';lassoClearOverlay();
   if(path.length>=3)liftSelection(path);
@@ -2152,20 +2182,21 @@ function liftSelection(path){
 }
 function lassoRemove(){
   if(LS.el&&LS.el.parentNode)LS.el.parentNode.removeChild(LS.el);
-  LS.el=null;LS.phase='idle';LS.dragging=false;LS.path=[];LS.recs=[];lassoClearOverlay();
+  LS.el=null;LS.phase='idle';LS.dragging=false;LS.path=[];LS.recs=[];LS.s=1;LS.resize=null;LS.noHandles=false;lassoHandles(false);lassoClearOverlay();
   const bar=document.getElementById('lasso-bar');if(bar)bar.classList.remove('show');
 }
 function commitLasso(){                                     // đặt vùng đang dời xuống vị trí hiện tại
   if(LS.phase!=='floating'||!LS.el)return;
-  drawCtx.drawImage(LS.el,Math.round(LS.x),Math.round(LS.y));
-  const mdx=Math.round(LS.x)-LS.ox,mdy=Math.round(LS.y)-LS.oy;
-  for(const r of LS.recs)S.strokes.push(moveRec(r,mdx,mdy));   // bản ghi đi theo nét đến chỗ mới
+  const sc=LS.s||1,rx=Math.round(LS.x),ry=Math.round(LS.y);
+  if(sc===1)drawCtx.drawImage(LS.el,rx,ry);
+  else{drawCtx.save();drawCtx.imageSmoothingEnabled=true;drawCtx.imageSmoothingQuality='high';drawCtx.drawImage(LS.el,rx,ry,LS.w*sc,LS.h*sc);drawCtx.restore();}
+  for(const r of LS.recs)S.strokes.push(sc===1?moveRec(r,rx-LS.ox,ry-LS.oy):scaleRec(r,sc,LS.ox,LS.oy,rx,ry));   // bản ghi đi theo nét đến chỗ/cỡ mới
   lassoRemove();
   saveHistory();scheduleAutosave();
 }
 function lassoCancel(){                                     // trả về đúng chỗ cũ
   if(LS.phase!=='floating')return;
-  LS.x=LS.ox;LS.y=LS.oy;commitLasso();
+  LS.x=LS.ox;LS.y=LS.oy;LS.s=1;commitLasso();
 }
 function lassoDelete(){                                     // xóa luôn phần đang chọn
   if(LS.phase!=='floating')return;
@@ -2235,6 +2266,12 @@ function moveRec(r,dx,dy){
   if(!dx&&!dy)return r;
   if(r.kind==='pen')return {...r,pts:r.pts.map(p=>({x:p.x+dx,y:p.y+dy}))};
   return {...r,x1:r.x1+dx,y1:r.y1+dy,x2:r.x2+dx,y2:r.y2+dy};
+}
+function scaleRec(r,k,ox,oy,nx,ny){
+  const f=p=>({x:nx+(p.x-ox)*k,y:ny+(p.y-oy)*k});
+  if(r.kind==='pen')return {...r,size:r.size*k,pts:r.pts.map(f)};
+  const a=f({x:r.x1,y:r.y1}),b=f({x:r.x2,y:r.y2});
+  return {...r,size:r.size*k,x1:a.x,y1:a.y,x2:b.x,y2:b.y};
 }
 function pointInPoly(x,y,poly){
   let in_=false;
@@ -2457,6 +2494,19 @@ function startCtxDrag(e){
   const up=()=>{window.removeEventListener('mousemove',mv);window.removeEventListener('mouseup',up);onUpFn();};
   window.addEventListener('mousemove',mv);window.addEventListener('mouseup',up);
 }
+function startCtxResize(){
+  const t=ctxPending;if(!t)return;
+  hideCtxMenu();
+  if(t.type==='shape'){                                      // hình tròn: công cụ CHỌN đã có sẵn chấm kéo
+    setTool('move');S.selectedId=t.shape.id;shapeDirty=true;requestRender();updateSelectionUI();
+    showToast('↔ Kéo các chấm quanh vòng để đổi kích thước');return;
+  }
+  lassoClearOverlay();
+  if(!liftStrokeTarget(t))return;
+  setTool('lasso');hideHint();
+  document.getElementById('lasso-bar').classList.add('show');
+  showToast('↔ Kéo chấm ở góc để đổi kích thước • Kéo giữa để dời');
+}
 function ctxDelete(){
   const t=ctxPending;if(!t)return;
   hideCtxMenu();
@@ -2596,6 +2646,7 @@ function beginRightDrag(rd){
   else{const comp=findStrokeAt(rd.p0.x,rd.p0.y);if(comp){liftComponent(comp);ok=true;}}
   if(!ok)return false;
   document.getElementById('lasso-bar').classList.remove('show');
+  LS.noHandles=true;lassoPlace();
   LS.dragging=true;LS.offX=rd.p0.x-LS.x;LS.offY=rd.p0.y-LS.y;
   return true;
 }
