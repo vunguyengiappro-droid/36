@@ -715,6 +715,11 @@ async function compress(dataURL, quality = 0.75, maxDim = 1200) {
   });
 }
 
+/* Ghi lên Firebase có thể treo vô hạn khi mất mạng → giới hạn thời gian */
+function withTimeout(promise, ms = 25000) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('Hết thời gian chờ Firebase')), ms))]);
+}
+
 /* Firebase không lưu null / mảng rỗng → làm sạch trước khi ghi */
 function fbClean(v) {
   return JSON.parse(JSON.stringify(v, (k, val) => (val === undefined ? null : val)));
@@ -777,7 +782,7 @@ async function cloudSaveSession(sessionId, payload) {
       pages: (payload.pages || []).length,
       mode: payload.mode || 'images'
     };
-    await db.ref().update(u);
+    await withTimeout(db.ref().update(u));
     return true;
   } catch(e) {
     console.error('[cloudSaveSession]', e);
@@ -809,11 +814,11 @@ async function cloudSaveBgImage(sessionId, pageNum, imgUrl) {
       if (sizeKB > 900) data = await compress(imgUrl, 0.5, 1200);
     }
     console.log(`[BG] Trang ${pageNum}: ${Math.round(data.length * 0.75 / 1024)} KB`);
-    await db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
+    await withTimeout(db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
       page_num: pageNum,
       data_url: data,
       saved_at: new Date().toISOString()
-    });
+    }));
     return true;
   } catch(e) {
     console.error('[cloudSaveBgImage]', e);
@@ -1325,6 +1330,7 @@ async function resumeSession() {
       requestFullscreen();
       checkOrientation();
       updateSessionBadge(sid);
+      refitSoon();
       setCloudIndicator('saved');
       showToast(`✅ Đã khôi phục ${S.pages.length} trang!`);
 
@@ -1716,26 +1722,25 @@ async function startExam(){
   showLoading('Đang đọc ảnh...');
   try{await loadMultiImages(stagedFiles);}
   catch(e){hideLoading();showToast('❌ Lỗi đọc ảnh: '+e.message);return;}
-  showApp();
-  await uploadPagesToCloud();
+  showApp();hideLoading();
+  uploadPagesToCloud();      // chạy nền, không chặn màn hình
 }
 
 /* Đẩy toàn bộ ảnh đề + phiên lên Firebase (dùng chung cho ảnh và PDF) */
 async function uploadPagesToCloud(){
-  showLoading('☁️ Đang lưu lên Firebase...');
+  setCloudIndicator('saving');
+  showToast('☁️ Đang lưu ảnh đề lên cloud...');
   let failed=0;
   try{
     const sid=window._currentSessionId,total=S.pages.length;
     for(let i=0;i<total;i++){
       const pg=S.pages[i];
       if(pg.type==='image'&&pg.imgUrl){
-        showLoading(`☁️ Lưu ảnh ${i+1}/${total}...`);
         let ok=await cloudSaveBgImage(sid,i+1,pg.imgUrl);
         if(!ok)ok=await cloudSaveBgImage(sid,i+1,pg.imgUrl);   // thử lại 1 lần
         if(!ok)failed++;
       }
     }
-    showLoading('☁️ Lưu bài làm...');
     await saveToCloud();
     if(failed){showToast(`⚠️ ${failed} ảnh chưa lưu được lên cloud`);setCloudIndicator('error');}
     else{showToast('✅ Đã lưu ảnh đề & bài làm lên Firebase!');setCloudIndicator('saved');}
@@ -1745,7 +1750,6 @@ async function uploadPagesToCloud(){
     showToast('⚠️ Lỗi cloud: '+e.message);
     setCloudIndicator('error');
   }
-  hideLoading();
 }
 
 /* PDF → chuyển từng trang thành ảnh để lưu cloud được (mở lại ở máy khác không cần upload lại) */
@@ -1773,15 +1777,18 @@ async function loadPDFAsImages(file){
 async function loadAndStartPDF(file){
   if(!window._currentSessionId)newSession();
   showLoading('Đang đọc PDF...');
-  try{await loadPDFAsImages(file);showApp();}
+  try{await loadPDFAsImages(file);showApp();hideLoading();}
   catch(e){console.error(e);hideLoading();showToast('❌ '+e.message);return;}
-  await uploadPagesToCloud();
+  uploadPagesToCloud();
 }
 function showApp(){
   uploadScreen.style.display='none';app.classList.add('active');
   tryLockLandscape();requestFullscreen();checkOrientation();
   updateSessionBadge(window._currentSessionId);
+  refitSoon();
 }
+/* Fit nhiều lần vì fullscreen/xoay màn hình làm kích thước đổi sau đó */
+function refitSoon(){fitToArea();requestAnimationFrame(fitToArea);setTimeout(fitToArea,150);setTimeout(fitToArea,600);}
 
 /* ══════════════════════════════════════════════════
    MULTI-IMAGE
@@ -1926,6 +1933,7 @@ function setupCanvases(w,h){
 function fitToArea(){
   if(!S.canvasW||!S.canvasH)return;
   const aw=canvasArea.clientWidth,ah=canvasArea.clientHeight;
+  if(!aw||!ah)return;   // app đang ẩn → chưa đo được, để lần fit sau xử lý
   S.scale=Math.min(aw/S.canvasW,ah/S.canvasH);
   S.panX=(aw-S.canvasW*S.scale)/2;S.panY=(ah-S.canvasH*S.scale)/2;
   applyTransform();
