@@ -855,6 +855,34 @@ async function cloudDeleteSession(sessionId) {
 
 /* Lưu ảnh đề: ảnh đã được chuẩn hóa ≤1200px lúc upload nên giữ NGUYÊN kích thước
    (để vị trí nét vẽ/hình tròn khớp khi mở ở máy khác), chỉ hạ chất lượng nếu quá nặng */
+/* ── Ảnh nền lưu ở Catbox, Firebase chỉ giữ LINK (vài chục byte thay vì ~900KB/trang) ──
+   👉 Nếu trình duyệt báo lỗi CORS với Catbox: đổi địa chỉ dưới đây sang proxy của bạn
+      (vd. Cloudflare Worker chuyển tiếp POST tới https://catbox.moe/user/api.php).
+   Nếu upload Catbox lỗi, app tự lưu kiểu cũ (base64 vào Firebase) nên không mất ảnh. */
+const CATBOX_ENDPOINT = 'https://catbox.moe/user/api.php';
+async function uploadToCatbox(dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const form = new FormData();
+  form.append('reqtype', 'fileupload');
+  form.append('fileToUpload', blob, 'page.jpg');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45000);
+  try {
+    const res = await fetch(CATBOX_ENDPOINT, { method: 'POST', body: form, signal: ctrl.signal });
+    const url = (await res.text()).trim();
+    if (!res.ok || !/^https:\/\//.test(url)) throw new Error(url || 'Catbox không trả về link');
+    return url;
+  } finally { clearTimeout(timer); }
+}
+/* Link → dataURL (để canvas không bị "tainted" khi lưu ảnh). Không đọc được thì dùng thẳng link. */
+async function urlToDataUrl(url) {
+  try {
+    const blob = await (await fetch(url)).blob();
+    return await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+  } catch (e) { console.warn('[BG] không đọc được qua fetch, dùng link trực tiếp', e); return url; }
+}
+let _catboxWarned = false;
+
 async function cloudSaveBgImage(sessionId, pageNum, imgUrl) {
   try {
     let data = imgUrl;
@@ -865,6 +893,17 @@ async function cloudSaveBgImage(sessionId, pageNum, imgUrl) {
       if (sizeKB > 900) data = await compress(imgUrl, 0.5, 1200);
     }
     console.log(`[BG] Trang ${pageNum}: ${Math.round(data.length * 0.75 / 1024)} KB`);
+    try {                                                   // ưu tiên: đưa ảnh lên Catbox, Firebase chỉ lưu link
+      const link = await uploadToCatbox(data);
+      await withTimeout(db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
+        page_num: pageNum, url: link, saved_at: new Date().toISOString()
+      }));
+      if (pageNum === 1) await db.ref(`exam_sessions/${sessionId}/bg_image`).set(link);
+      return true;
+    } catch (ce) {
+      console.warn('[BG] Catbox lỗi, lưu tạm vào Firebase:', ce);
+      if (!_catboxWarned) { _catboxWarned = true; showToast('⚠️ Không đưa được ảnh lên Catbox, lưu tạm vào Firebase'); }
+    }
     await withTimeout(db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
       page_num: pageNum,
       data_url: data,
@@ -883,9 +922,12 @@ async function cloudLoadBgImages(sessionId) {
     const snap = await db.ref(`exam_bg_images/${sessionId}`).get();
     const result = {};
     if (snap.exists()) {
-      Object.values(snap.val()).forEach(r => {
-        if (r && r.data_url) result[`page_${r.page_num}`] = { dataURL: r.data_url, pageNum: r.page_num };
-      });
+      const rows = Object.values(snap.val());
+      for (const r of rows) {
+        if (!r) continue;
+        if (r.data_url) result[`page_${r.page_num}`] = { dataURL: r.data_url, pageNum: r.page_num };
+        else if (r.url) result[`page_${r.page_num}`] = { dataURL: await urlToDataUrl(r.url), pageNum: r.page_num };
+      }
     }
     return result;
   } catch(e) { console.error('[cloudLoadBgImages]', e); return {}; }
