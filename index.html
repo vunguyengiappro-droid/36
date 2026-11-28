@@ -405,50 +405,20 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 
 <div id="sql-modal">
   <div class="sql-box">
-    <div class="sql-title">⚡ SETUP SUPABASE</div>
-    <div class="sql-desc">Lần đầu sử dụng, bạn cần chạy SQL này trong <strong>Supabase Dashboard → SQL Editor</strong>:</div>
-    <div class="sql-code" id="sql-code-block">-- Chạy trong Supabase SQL Editor
-create table if not exists exam_sessions (
-  id text primary key,
-  mode text,
-  current_page int default 1,
-  pages jsonb default '[]',
-  page_states jsonb default '{}',
-  tool text default 'pen',
-  color text default '#ff4d6d',
-  size int default 3,
-  updated_at timestamptz default now()
-);
-
-create table if not exists exam_bg_images (
-  id bigint generated always as identity primary key,
-  session_id text references exam_sessions(id) on delete cascade,
-  page_num int not null,
-  data_url text not null,
-  saved_at timestamptz default now(),
-  unique(session_id, page_num)
-);
-
-create table if not exists exam_gallery (
-  id bigint generated always as identity primary key,
-  session_id text references exam_sessions(id) on delete cascade,
-  page_num int not null,
-  data_url text not null,
-  label text,
-  saved_at timestamptz default now(),
-  unique(session_id, page_num)
-);
-
-alter table exam_sessions enable row level security;
-alter table exam_bg_images enable row level security;
-alter table exam_gallery enable row level security;
-
-create policy "allow all" on exam_sessions for all using (true) with check (true);
-create policy "allow all" on exam_bg_images for all using (true) with check (true);
-create policy "allow all" on exam_gallery for all using (true) with check (true);</div>
+    <div class="sql-title">⚡ SETUP FIREBASE RULES</div>
+    <div class="sql-desc">Database đang từ chối truy cập. Vào <strong>Firebase Console → Realtime Database → Rules</strong>, dán đoạn này rồi bấm <strong>Publish</strong>:</div>
+    <div class="sql-code" id="sql-code-block">{
+  "rules": {
+    "exam_sessions":  { ".read": true, ".write": true },
+    "exam_drawings":  { ".read": true, ".write": true },
+    "exam_bg_images": { ".read": true, ".write": true },
+    "exam_gallery":   { ".read": true, ".write": true },
+    "exam_index":     { ".read": true, ".write": true, ".indexOn": ["updated_at"] }
+  }
+}</div>
     <div class="sql-actions">
-      <button class="sql-btn copy" onclick="copySQL()">📋 Copy SQL</button>
-      <button class="sql-btn done" onclick="closeSQLModal(true)">✅ Đã chạy xong</button>
+      <button class="sql-btn copy" onclick="copySQL()">📋 Copy Rules</button>
+      <button class="sql-btn done" onclick="closeSQLModal(true)">✅ Đã publish xong</button>
       <button class="sql-btn skip" onclick="closeSQLModal(false)">Bỏ qua</button>
     </div>
   </div>
@@ -458,12 +428,12 @@ create policy "allow all" on exam_gallery for all using (true) with check (true)
   <div class="upload-logo">✏ EXAMDRAW</div>
   <div>
     <div class="upload-title">Làm bài thi trực tiếp</div>
-    <div class="upload-sub">Upload đề thi, vẽ và khoanh đáp án ngay<br>☁️ Tự động lưu lên Supabase Cloud</div>
+    <div class="upload-sub">Upload đề thi, vẽ và khoanh đáp án ngay<br>☁️ Tự động lưu lên Firebase Cloud</div>
   </div>
 
   <div id="cloud-status" class="connecting">
     <div class="cs-dot"></div>
-    <span class="cs-text" id="cs-text">Đang kết nối Supabase...</span>
+    <span class="cs-text" id="cs-text">Đang kết nối Firebase...</span>
     <span class="cs-id" id="cs-session-id" onclick="showShareModal()" style="display:none"></span>
   </div>
 
@@ -684,47 +654,45 @@ create policy "allow all" on exam_gallery for all using (true) with check (true)
 <div id="toast"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-analytics-compat.js"></script>
 
 <script>
 'use strict';
 
 /* ══════════════════════════════════════════════════
-   SUPABASE CONFIG
+   FIREBASE CONFIG (Realtime Database)
 ══════════════════════════════════════════════════ */
-const SB_URL = 'https://imahywrsvpxpdekgahnz.supabase.co/rest/v1';
-const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImltYWh5d3JzdnB4cGRla2dhaG56Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc2MTg2MDYsImV4cCI6MjA5MzE5NDYwNn0.abhY3wptMZiLPJ8zKR-HzHjFtrXlqjBzYc_fSgs-K9I';
-
-const SB_HEADERS = {
-  'Content-Type': 'application/json',
-  'apikey': SB_KEY,
-  'Authorization': `Bearer ${SB_KEY}`,
-  'Prefer': 'return=minimal'
-};
-const SB_HEADERS_RETURN = {
-  'Content-Type': 'application/json',
-  'apikey': SB_KEY,
-  'Authorization': `Bearer ${SB_KEY}`,
-  'Prefer': 'return=representation'
+const firebaseConfig = {
+  apiKey: "AIzaSyAjpggF88hq8QpRpCtThvhxH181hI2b3_k",
+  authDomain: "vua36-2235c.firebaseapp.com",
+  databaseURL: "https://vua36-2235c-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "vua36-2235c",
+  storageBucket: "vua36-2235c.firebasestorage.app",
+  messagingSenderId: "718730275385",
+  appId: "1:718730275385:web:6ebee13262dc07da8f7be8",
+  measurementId: "G-KSPV65NKGE"
 };
 
-async function sbFetch(path, options = {}) {
-  const res = await fetch(`${SB_URL}${path}`, {
-    ...options,
-    headers: { ...SB_HEADERS, ...(options.headers || {}) }
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`[Supabase ${res.status}] ${text}`);
-  }
-  const text = await res.text();
-  return text ? JSON.parse(text) : null;
+let db = null;
+try {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.database();
+  try { firebase.analytics(); } catch (e) { /* analytics không chạy trên file:// hoặc bị chặn — bỏ qua */ }
+} catch (e) {
+  console.error('[Firebase init]', e);
 }
 
+/* Cấu trúc dữ liệu trên Realtime Database:
+   /exam_sessions/{sid}            → thông tin phiên + nét vẽ
+   /exam_bg_images/{sid}/p{n}      → ảnh nền từng trang
+   /exam_gallery/{sid}/p{n}        → ảnh đã xuất ở gallery
+   (key dạng "p1","p2"... để Firebase không tự biến object thành array) */
+
 /* ══════════════════════════════════════════════════
-   COMPRESS - FIX: nén ảnh nền ở chất lượng cao hơn
+   COMPRESS - nén ảnh nền
    Ảnh đề thi: maxDim=1200, quality=0.75 (đủ đọc chữ)
-   Ảnh gallery: maxDim=1200, quality=0.8
-   Chỉ nén thêm nếu vẫn > 500KB
 ══════════════════════════════════════════════════ */
 async function compress(dataURL, quality = 0.75, maxDim = 1200) {
   return new Promise(res => {
@@ -737,7 +705,9 @@ async function compress(dataURL, quality = 0.75, maxDim = 1200) {
       }
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
-      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h);
+      cx.drawImage(img, 0, 0, w, h);
       res(c.toDataURL('image/jpeg', quality));
     };
     img.onerror = () => res(dataURL);
@@ -745,34 +715,69 @@ async function compress(dataURL, quality = 0.75, maxDim = 1200) {
   });
 }
 
+/* Firebase không lưu null / mảng rỗng → làm sạch trước khi ghi */
+function fbClean(v) {
+  return JSON.parse(JSON.stringify(v, (k, val) => (val === undefined ? null : val)));
+}
+
 /* ══════════════════════════════════════════════════
-   SUPABASE API FUNCTIONS
+   FIREBASE API FUNCTIONS (giữ nguyên tên hàm cũ)
 ══════════════════════════════════════════════════ */
-async function cloudLoad(sessionId) {
+async function cloudLoad(sessionId, light = false) {
   try {
-    const data = await sbFetch(`/exam_sessions?id=eq.${sessionId}&select=*`, { headers: SB_HEADERS_RETURN });
-    return data && data.length > 0 ? data[0] : null;
+    const snap = await db.ref(`exam_sessions/${sessionId}`).get();
+    if (!snap.exists()) return null;
+    const d = snap.val();
+    let pages = d.pages || [];
+    if (!Array.isArray(pages)) pages = Object.keys(pages).sort((a,b)=>a-b).map(k => pages[k]);
+    pages = pages.filter(Boolean);
+
+    // Nét vẽ từng trang nằm ở exam_drawings/{sid}/p{n}  ("p1" → "1")
+    const page_states = {};
+    const addStates = (obj) => {
+      for (const [k, v] of Object.entries(obj || {})) {
+        if (!v) continue;
+        page_states[k.replace(/^p/, '')] = {
+          ...v,
+          shapes: v.shapes ? (Array.isArray(v.shapes) ? v.shapes : Object.values(v.shapes)) : []
+        };
+      }
+    };
+    if (!light) {                       // light = chỉ lấy thông tin phiên, không tải nét vẽ (nhẹ)
+      addStates(d.page_states);         // dữ liệu bản cũ (nếu có)
+      const ds = await db.ref(`exam_drawings/${sessionId}`).get();
+      if (ds.exists()) addStates(ds.val());
+    }
+    return {
+      id: sessionId, mode: d.mode, current_page: d.current_page || 1,
+      pages, page_states, tool: d.tool, color: d.color, size: d.size,
+      updated_at: d.updated_at
+    };
   } catch(e) { console.error('[cloudLoad]', e); return null; }
 }
 
+/* Lưu thông tin phiên + CHỈ những trang có nét vẽ mới thay đổi (nhẹ, nhanh)
+   + cập nhật chỉ mục lịch sử (exam_index) để máy khác thấy được */
 async function cloudSaveSession(sessionId, payload) {
   try {
-    const body = {
-      id: sessionId,
-      mode: payload.mode,
-      current_page: payload.currentPage,
-      pages: payload.pages,
-      page_states: payload.pageStates,
-      tool: payload.tool,
-      color: payload.color,
-      size: payload.size,
-      updated_at: new Date().toISOString()
+    const base = `exam_sessions/${sessionId}`;
+    const u = {};
+    u[`${base}/mode`] = payload.mode;
+    u[`${base}/current_page`] = payload.currentPage;
+    u[`${base}/pages`] = fbClean(payload.pages);
+    u[`${base}/tool`] = payload.tool;
+    u[`${base}/color`] = payload.color;
+    u[`${base}/size`] = payload.size;
+    u[`${base}/updated_at`] = new Date().toISOString();
+    for (const [n, st] of Object.entries(payload.pageStates || {})) {
+      u[`exam_drawings/${sessionId}/p${n}`] = fbClean(st);
+    }
+    u[`exam_index/${sessionId}`] = {
+      updated_at: Date.now(),
+      pages: (payload.pages || []).length,
+      mode: payload.mode || 'images'
     };
-    await sbFetch('/exam_sessions', {
-      method: 'POST',
-      headers: { ...SB_HEADERS, 'Prefer': 'resolution=merge-duplicates' },
-      body: JSON.stringify(body)
-    });
+    await db.ref().update(u);
     return true;
   } catch(e) {
     console.error('[cloudSaveSession]', e);
@@ -783,42 +788,31 @@ async function cloudSaveSession(sessionId, payload) {
 async function cloudDeleteSession(sessionId) {
   try {
     await Promise.all([
-      sbFetch(`/exam_sessions?id=eq.${sessionId}`, { method: 'DELETE' }),
-      sbFetch(`/exam_bg_images?session_id=eq.${sessionId}`, { method: 'DELETE' }),
-      sbFetch(`/exam_gallery?session_id=eq.${sessionId}`, { method: 'DELETE' }),
+      db.ref(`exam_sessions/${sessionId}`).remove(),
+      db.ref(`exam_drawings/${sessionId}`).remove(),
+      db.ref(`exam_bg_images/${sessionId}`).remove(),
+      db.ref(`exam_gallery/${sessionId}`).remove(),
+      db.ref(`exam_index/${sessionId}`).remove(),
     ]);
   } catch(e) { console.error('[cloudDelete]', e); }
 }
 
-/* ══════════════════════════════════════════════════
-   FIX: Lưu ảnh nền với chất lượng đủ để xem
-   Nếu ảnh > 800KB sau nén, nén thêm lần 2
-══════════════════════════════════════════════════ */
+/* Lưu ảnh đề: ảnh đã được chuẩn hóa ≤1200px lúc upload nên giữ NGUYÊN kích thước
+   (để vị trí nét vẽ/hình tròn khớp khi mở ở máy khác), chỉ hạ chất lượng nếu quá nặng */
 async function cloudSaveBgImage(sessionId, pageNum, imgUrl) {
   try {
-    // Lần 1: nén vừa đủ để xem chữ rõ (1200px, 75%)
-    let compressed = await compress(imgUrl, 0.75, 1200);
-    const sizeKB = Math.round(compressed.length * 0.75 / 1024);
-    // Nếu vẫn quá lớn (> 800KB), nén thêm
-    if (sizeKB > 800) {
-      compressed = await compress(compressed, 0.60, 1000);
+    let data = imgUrl;
+    let sizeKB = Math.round(data.length * 0.75 / 1024);
+    if (!data.startsWith('data:image/jpeg') || sizeKB > 900) {
+      data = await compress(imgUrl, 0.7, 1200);
+      sizeKB = Math.round(data.length * 0.75 / 1024);
+      if (sizeKB > 900) data = await compress(imgUrl, 0.5, 1200);
     }
-    // Vẫn > 600KB thì nén nữa
-    const sizeKB2 = Math.round(compressed.length * 0.75 / 1024);
-    if (sizeKB2 > 600) {
-      compressed = await compress(compressed, 0.50, 900);
-    }
-    console.log(`[BG] Trang ${pageNum}: ${Math.round(compressed.length * 0.75 / 1024)} KB`);
-
-    await sbFetch('/exam_bg_images', {
-      method: 'POST',
-      headers: { ...SB_HEADERS, 'Prefer': 'resolution=merge-duplicates' },
-      body: JSON.stringify({
-        session_id: sessionId,
-        page_num: pageNum,
-        data_url: compressed,
-        saved_at: new Date().toISOString()
-      })
+    console.log(`[BG] Trang ${pageNum}: ${Math.round(data.length * 0.75 / 1024)} KB`);
+    await db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
+      page_num: pageNum,
+      data_url: data,
+      saved_at: new Date().toISOString()
     });
     return true;
   } catch(e) {
@@ -830,11 +824,13 @@ async function cloudSaveBgImage(sessionId, pageNum, imgUrl) {
 
 async function cloudLoadBgImages(sessionId) {
   try {
-    const data = await sbFetch(`/exam_bg_images?session_id=eq.${sessionId}&select=page_num,data_url&order=page_num.asc`, {
-      headers: { ...SB_HEADERS_RETURN }
-    });
+    const snap = await db.ref(`exam_bg_images/${sessionId}`).get();
     const result = {};
-    if (data) data.forEach(r => { result[`page_${r.page_num}`] = { dataURL: r.data_url, pageNum: r.page_num }; });
+    if (snap.exists()) {
+      Object.values(snap.val()).forEach(r => {
+        if (r && r.data_url) result[`page_${r.page_num}`] = { dataURL: r.data_url, pageNum: r.page_num };
+      });
+    }
     return result;
   } catch(e) { console.error('[cloudLoadBgImages]', e); return {}; }
 }
@@ -842,54 +838,56 @@ async function cloudLoadBgImages(sessionId) {
 async function cloudSaveGallery(sessionId, pageNum, dataURL, label) {
   try {
     const compressed = await compress(dataURL, 0.80, 1400);
-    await sbFetch('/exam_gallery', {
-      method: 'POST',
-      headers: { ...SB_HEADERS, 'Prefer': 'resolution=merge-duplicates' },
-      body: JSON.stringify({
-        session_id: sessionId,
-        page_num: pageNum,
-        data_url: compressed,
-        label,
-        saved_at: new Date().toISOString()
-      })
-    });
+    await db.ref(`exam_gallery/${sessionId}/p${pageNum}`).set(fbClean({
+      page_num: pageNum,
+      data_url: compressed,
+      label: label || null,
+      saved_at: new Date().toISOString()
+    }));
   } catch(e) { console.error('[cloudSaveGallery]', e); }
 }
 
 async function cloudLoadGallery(sessionId) {
   try {
-    const data = await sbFetch(`/exam_gallery?session_id=eq.${sessionId}&select=page_num,data_url,label`, {
-      headers: { ...SB_HEADERS_RETURN }
-    });
+    const snap = await db.ref(`exam_gallery/${sessionId}`).get();
     const result = {};
-    if (data) data.forEach(r => { result[r.page_num] = { dataURL: r.data_url, pageNum: r.page_num, label: r.label }; });
+    if (snap.exists()) {
+      Object.values(snap.val()).forEach(r => {
+        if (r && r.data_url) result[r.page_num] = { dataURL: r.data_url, pageNum: r.page_num, label: r.label };
+      });
+    }
     return result;
   } catch(e) { return {}; }
 }
 
 async function testConnection() {
-  updateCloudStatus('connecting', 'Đang kết nối Supabase...');
+  updateCloudStatus('connecting', 'Đang kết nối Firebase...');
+  if (!db) { updateCloudStatus('error', '❌ Không tải được Firebase SDK'); return false; }
   try {
-    const res = await fetch(`${SB_URL}/exam_sessions?limit=0`, { headers: SB_HEADERS });
-    if (res.status === 401 || res.status === 403) {
-      updateCloudStatus('error', '❌ Lỗi xác thực API key');
-      return false;
-    }
-    if (res.status === 404 || res.status === 406) {
-      updateCloudStatus('error', '⚠️ Chưa tạo bảng → Xem SQL Setup');
-      showSQLModal();
-      return false;
-    }
-    updateCloudStatus('connected', '✅ Supabase kết nối thành công');
+    await Promise.race([
+      Promise.all([
+        db.ref('exam_sessions/__ping__').get(),
+        db.ref('exam_drawings/__ping__').get(),
+        db.ref('exam_index/__ping__').get()
+      ]),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))
+    ]);
+    updateCloudStatus('connected', '✅ Firebase kết nối thành công');
     return true;
   } catch(e) {
-    updateCloudStatus('error', '❌ Không kết nối được: ' + e.message);
+    const msg = String(e && (e.code || e.message) || e);
+    if (/permission/i.test(msg)) {
+      updateCloudStatus('error', '⚠️ Chưa mở Rules → Xem hướng dẫn');
+      showSQLModal();
+    } else {
+      updateCloudStatus('error', '❌ Không kết nối được: ' + msg);
+    }
     return false;
   }
 }
 
 /* ══════════════════════════════════════════════════
-   SQL MODAL
+   RULES MODAL
 ══════════════════════════════════════════════════ */
 function showSQLModal() { document.getElementById('sql-modal').classList.add('open'); }
 function closeSQLModal(ran) {
@@ -898,19 +896,38 @@ function closeSQLModal(ran) {
 }
 function copySQL() {
   const txt = document.getElementById('sql-code-block').textContent;
-  navigator.clipboard?.writeText(txt).then(() => showToast('📋 Đã copy SQL!')).catch(() => showToast('⚠️ Không copy được'));
+  navigator.clipboard?.writeText(txt).then(() => showToast('📋 Đã copy Rules!')).catch(() => showToast('⚠️ Không copy được'));
 }
 
 /* ══════════════════════════════════════════════════
    LOCAL HISTORY
 ══════════════════════════════════════════════════ */
 const HISTORY_KEY = 'examdraw_history';
-const MAX_HISTORY = 10;
+const MAX_HISTORY = 30;
 
 function getLocalHistory() {
   try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch(e) { return []; }
 }
 function saveLocalHistory(arr) { localStorage.setItem(HISTORY_KEY, JSON.stringify(arr)); }
+
+/* Lịch sử lấy từ Firebase (exam_index) → đổi máy vẫn thấy toàn bộ bài đã làm */
+async function syncHistoryFromCloud() {
+  if (!db) return [];
+  try {
+    const snap = await db.ref('exam_index').orderByChild('updated_at').limitToLast(MAX_HISTORY).get();
+    const arr = [];
+    snap.forEach(c => {
+      if (c.key === '__ping__') return;
+      const v = c.val() || {};
+      arr.push({ id: c.key, updatedAt: v.updated_at || 0, pages: v.pages || 0,
+                 label: v.pages ? `${v.pages} trang` : '—' });
+    });
+    arr.sort((a, b) => b.updatedAt - a.updatedAt);
+    saveLocalHistory(arr);
+    loadHistoryList();
+    return arr;
+  } catch(e) { console.error('[syncHistory]', e); return []; }
+}
 
 function updateHistoryMeta(sessionId, data) {
   let hist = getLocalHistory();
@@ -918,7 +935,7 @@ function updateHistoryMeta(sessionId, data) {
   const entry = {
     id: sessionId, updatedAt: Date.now(),
     pages: data.pages ? data.pages.length : 0,
-    label: data.pages?.length > 0 ? (data.mode === 'pdf' ? 'PDF' : `${data.pages.length} ảnh`) : '—'
+    label: data.pages?.length > 0 ? `${data.pages.length} trang` : '—'
   };
   if (idx >= 0) hist[idx] = entry;
   else { hist.unshift(entry); if (hist.length > MAX_HISTORY) hist = hist.slice(0, MAX_HISTORY); }
@@ -961,7 +978,7 @@ function loadHistoryList() {
 async function openHistorySession(sid) {
   if (sid === window._currentSessionId) { showToast('📌 Đây là phiên hiện tại'); return; }
   showLoading('Đang tải phiên ' + sid + '...');
-  const data = await cloudLoad(sid);
+  const data = await cloudLoad(sid, true);
   hideLoading();
   if (!data) { showToast('❌ Không tìm thấy: ' + sid); return; }
   window._currentSessionId = sid;
@@ -993,7 +1010,7 @@ async function _deleteSession(sid) {
     document.getElementById('resume-banner').classList.remove('show');
     newSession();
   }
-  hideLoading(); loadHistoryList(); showToast('✅ Đã xóa phiên ' + sid);
+  hideLoading(); loadHistoryList(); syncHistoryFromCloud(); showToast('✅ Đã xóa phiên ' + sid);
 }
 
 /* ══════════════════════════════════════════════════
@@ -1042,7 +1059,7 @@ async function checkLocalSession() {
   if (!sid) return;
   window._currentSessionId = sid;
   updateSessionBadge(sid);
-  const data = await cloudLoad(sid);
+  const data = await cloudLoad(sid, true);
   if (data && data.pages && data.pages.length > 0) {
     const ago = formatTimeAgo(new Date(data.updated_at || Date.now()));
     const infoEl = document.getElementById('resume-info');
@@ -1066,7 +1083,7 @@ async function joinSession() {
   const input = document.getElementById('session-input').value.trim().toUpperCase();
   if (input.length < 4) { showToast('⚠️ Nhập mã phiên (6 ký tự)'); return; }
   showLoading('Đang tải phiên ' + input + '...');
-  const data = await cloudLoad(input);
+  const data = await cloudLoad(input, true);
   hideLoading();
   if (!data) { showToast('❌ Không tìm thấy: ' + input); return; }
   window._currentSessionId = input;
@@ -1113,6 +1130,8 @@ function requestRender() {
   requestAnimationFrame(() => { rafPending = false; if (shapeDirty) { _renderShapes(); shapeDirty = false; } });
 }
 let autosaveTimer = null;
+const dirtyPages = new Set();   // các trang có nét vẽ thay đổi, cần đẩy lên cloud
+let _saving = false, _savePending = false;
 function scheduleAutosave() {
   setCloudIndicator('saving');
   clearTimeout(autosaveTimer);
@@ -1120,47 +1139,52 @@ function scheduleAutosave() {
 }
 
 async function saveToCloud() {
-  if (!window._currentSessionId) newSession();
-  savePageState(S.currentPage);
+  if (!S.pages.length) return;                 // không ghi đè dữ liệu bằng phiên trống
+  if (_saving) { _savePending = true; return; }
+  _saving = true;
+  try {
+    if (!window._currentSessionId) newSession();
+    savePageState(S.currentPage);              // chụp nét vẽ trang hiện tại + đánh dấu cần lưu
 
-  // Build pageStates - lưu penDataURL cho mỗi trang
-  const pageStates = {};
-  for (const [n, st] of Object.entries(S.pageStates)) {
-    if (!st) continue;
-    // Ưu tiên penDataURL đã có, nếu không thì tạo từ penSnap
-    let penDataURL = st.penDataURL || null;
-    if (!penDataURL && st.penSnap) {
-      const tc = document.createElement('canvas');
-      tc.width = drawCanvas.width; tc.height = drawCanvas.height;
-      tc.getContext('2d').putImageData(st.penSnap, 0, 0);
-      penDataURL = tc.toDataURL('image/png'); // PNG để giữ transparency
+    const toSave = [...dirtyPages];
+    const pageStates = {};
+    for (const n of toSave) {
+      const st = S.pageStates[n];
+      if (!st) continue;
+      let penDataURL = st.penDataURL || null;
+      if (!penDataURL && st.penSnap) {
+        const tc = document.createElement('canvas');
+        tc.width = st.penSnap.width; tc.height = st.penSnap.height;
+        tc.getContext('2d').putImageData(st.penSnap, 0, 0);
+        penDataURL = tc.toDataURL('image/png');
+      }
+      pageStates[n] = { penDataURL, shapes: st.shapes || [], nextId: st.nextId || 1 };
     }
-    pageStates[n] = {
-      penDataURL,
-      shapes: st.shapes || [],
-      nextId: st.nextId || 1
-    };
-  }
 
-  const data = {
-    mode: S.mode,
-    currentPage: S.currentPage,
-    pages: S.pages.map(pg => ({
-      type: pg.type,
-      imgW: pg.imgW || null,
-      imgH: pg.imgH || null,
-      pdfPage: pg.pdfPage || null
-    })),
-    pageStates,
-    tool: S.tool, color: S.color, size: S.size,
-  };
-  const ok = await cloudSaveSession(window._currentSessionId, data);
-  if (ok) {
-    setCloudIndicator('saved');
-    updateHistoryMeta(window._currentSessionId, data);
-  } else {
-    setCloudIndicator('error');
-    showToast('⚠️ Lỗi lưu cloud');
+    const data = {
+      mode: S.mode,
+      currentPage: S.currentPage,
+      pages: S.pages.map(pg => ({
+        type: pg.type,
+        imgW: pg.imgW || null,
+        imgH: pg.imgH || null,
+        pdfPage: pg.pdfPage || null
+      })),
+      pageStates,
+      tool: S.tool, color: S.color, size: S.size,
+    };
+    const ok = await cloudSaveSession(window._currentSessionId, data);
+    if (ok) {
+      toSave.forEach(n => dirtyPages.delete(n));
+      setCloudIndicator('saved');
+      updateHistoryMeta(window._currentSessionId, data);
+    } else {
+      setCloudIndicator('error');
+      showToast('⚠️ Lỗi lưu cloud');
+    }
+  } finally {
+    _saving = false;
+    if (_savePending) { _savePending = false; saveToCloud(); }
   }
 }
 
@@ -1217,9 +1241,10 @@ async function resumeSession() {
       S.mode = 'images';
       S.pages = [];
       S.pageStates = {};
+      dirtyPages.clear();
       S.pdfDoc = null;
 
-      showLoading('Đang tải ảnh nền từ Supabase...');
+      showLoading('Đang tải ảnh nền từ Firebase...');
       const bgImages = await cloudLoadBgImages(sid);
       console.log('[Resume] bgImages keys:', Object.keys(bgImages));
 
@@ -1688,41 +1713,69 @@ function removeStagedFile(i){stagedFiles.splice(i,1);renderPreviewStrip();}
 async function startExam(){
   if(!stagedFiles.length)return;
   if(!window._currentSessionId)newSession();
-  const hist=getLocalHistory();
-  const isExisting=hist.find(h=>h.id===window._currentSessionId);
-  if(hist.length>=10&&!isExisting){showToast('⚠️ Đã đủ 10 bài! Xóa bài cũ trước.');return;}
   showLoading('Đang đọc ảnh...');
   try{await loadMultiImages(stagedFiles);}
   catch(e){hideLoading();showToast('❌ Lỗi đọc ảnh: '+e.message);return;}
   showApp();
-  showLoading('☁️ Đang lưu lên Supabase...');
+  await uploadPagesToCloud();
+}
+
+/* Đẩy toàn bộ ảnh đề + phiên lên Firebase (dùng chung cho ảnh và PDF) */
+async function uploadPagesToCloud(){
+  showLoading('☁️ Đang lưu lên Firebase...');
+  let failed=0;
   try{
-    const total=S.pages.length;
+    const sid=window._currentSessionId,total=S.pages.length;
     for(let i=0;i<total;i++){
       const pg=S.pages[i];
       if(pg.type==='image'&&pg.imgUrl){
         showLoading(`☁️ Lưu ảnh ${i+1}/${total}...`);
-        const ok=await cloudSaveBgImage(window._currentSessionId,i+1,pg.imgUrl);
-        if(ok)showToast(`☁️ Ảnh ${i+1}/${total} ✓`);
+        let ok=await cloudSaveBgImage(sid,i+1,pg.imgUrl);
+        if(!ok)ok=await cloudSaveBgImage(sid,i+1,pg.imgUrl);   // thử lại 1 lần
+        if(!ok)failed++;
       }
     }
-    showLoading('☁️ Lưu session...');
+    showLoading('☁️ Lưu bài làm...');
     await saveToCloud();
-    showToast('✅ Đã lưu lên Supabase!');
-    setCloudIndicator('saved');
+    if(failed){showToast(`⚠️ ${failed} ảnh chưa lưu được lên cloud`);setCloudIndicator('error');}
+    else{showToast('✅ Đã lưu ảnh đề & bài làm lên Firebase!');setCloudIndicator('saved');}
+    syncHistoryFromCloud();
   }catch(e){
-    console.error('[startExam]',e);
+    console.error('[uploadPagesToCloud]',e);
     showToast('⚠️ Lỗi cloud: '+e.message);
     setCloudIndicator('error');
   }
   hideLoading();
 }
 
+/* PDF → chuyển từng trang thành ảnh để lưu cloud được (mở lại ở máy khác không cần upload lại) */
+async function loadPDFAsImages(file){
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const ab=await file.arrayBuffer();
+  const pdf=await pdfjsLib.getDocument({data:ab}).promise;
+  const total=Math.min(pdf.numPages,30);
+  if(pdf.numPages>30)showToast('⚠️ PDF dài, chỉ lấy 30 trang đầu');
+  S.mode='images';S.pages=[];S.pageStates={};S.pdfDoc=null;dirtyPages.clear();
+  for(let i=1;i<=total;i++){
+    showLoading(`Đang chuyển PDF thành ảnh ${i}/${total}...`);
+    const page=await pdf.getPage(i);
+    const v1=page.getViewport({scale:1});
+    const vp=page.getViewport({scale:1200/Math.max(v1.width,v1.height)});
+    const c=document.createElement('canvas');
+    c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+    const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);
+    await page.render({canvasContext:cx,viewport:vp}).promise;
+    S.pages.push({type:'image',imgUrl:c.toDataURL('image/jpeg',0.8),imgW:c.width,imgH:c.height});
+  }
+  S.currentPage=1;updatePageNav();await renderImagePage(1);initPageState(1);
+}
+
 async function loadAndStartPDF(file){
   if(!window._currentSessionId)newSession();
-  showLoading('Đang tải PDF...');
-  try{await loadPDF(file);showApp();}catch(e){showToast('❌ '+e.message);}
-  hideLoading();
+  showLoading('Đang đọc PDF...');
+  try{await loadPDFAsImages(file);showApp();}
+  catch(e){console.error(e);hideLoading();showToast('❌ '+e.message);return;}
+  await uploadPagesToCloud();
 }
 function showApp(){
   uploadScreen.style.display='none';app.classList.add('active');
@@ -1734,9 +1787,10 @@ function showApp(){
    MULTI-IMAGE
 ══════════════════════════════════════════════════ */
 async function loadMultiImages(files){
-  S.mode='images';S.pages=[];S.pageStates={};S.pdfDoc=null;
+  S.mode='images';S.pages=[];S.pageStates={};S.pdfDoc=null;dirtyPages.clear();
   for(const f of files){
-    const url=await fileToDataURL(f);
+    const raw=await fileToDataURL(f);
+    const url=await compress(raw,0.8,1200);   // ≤1200px: giống bản lưu cloud nên nét vẽ luôn khớp
     const dim=await getImageDimensions(url);
     S.pages.push({type:'image',imgUrl:url,imgW:dim.w,imgH:dim.h});
   }
@@ -1840,6 +1894,7 @@ function savePageState(n){
   // FIX: dùng PNG để giữ transparency (nét vẽ có viền trong suốt)
   const penDataURL=tc.toDataURL('image/png');
   S.pageStates[n]={penSnap,penDataURL,shapes:JSON.parse(JSON.stringify(S.shapes)),nextId:S.nextId};
+  dirtyPages.add(n);
 }
 
 function initPageState(n){
@@ -2156,19 +2211,18 @@ document.addEventListener('keydown',e=>{
 
 if(!window._currentSessionId)newSession();
 
-if(localStorage.getItem('examdraw_sql_done')){
-  testConnection().then(ok=>{
-    if(ok) checkLocalSession().then(()=>loadHistoryList());
-    else loadHistoryList();
-  });
-} else {
-  testConnection().then(ok=>{
-    if(!ok && !localStorage.getItem('examdraw_sql_done')){
-      showSQLModal();
-    }
-    loadHistoryList();
-  });
-}
+testConnection().then(async ok=>{
+  if(!ok){loadHistoryList();return;}
+  const hist=await syncHistoryFromCloud();
+  await checkLocalSession();
+  loadHistoryList();
+  // Máy mới (chưa có phiên nào có dữ liệu) → tự gợi ý mở bài gần nhất trên cloud
+  const banner=document.getElementById('resume-banner');
+  const curKnown=hist.some(h=>h.id===window._currentSessionId);
+  if(hist.length&&!curKnown&&!(banner&&banner.classList.contains('show'))){
+    openHistorySession(hist[0].id);
+  }
+});
 </script>
 </body>
 </html>
