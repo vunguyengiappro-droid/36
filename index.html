@@ -1292,6 +1292,7 @@ const S = {
   scale:1, panX:0, panY:0,
   lastTouchDist:0, lastTouchMid:null, isPinching:false,
   history:[], histIdx:-1,
+  strokes:[], curStroke:null,
   canvasW:0, canvasH:0,
   pdfDoc:null, pages:[], currentPage:1, pageStates:{}, mode:'none',
   activeMathShape:null,
@@ -1307,7 +1308,7 @@ const drawCtx     = drawCanvas.getContext('2d');
 const shapeCtx    = shapeCanvas.getContext('2d');
 const wrapper     = document.getElementById('transform-wrapper');
 /* Trạng thái công cụ DỜI NÉT (lasso) */
-const LS = { phase:'idle', path:[], el:null, ox:0, oy:0, x:0, y:0, w:0, h:0, dragging:false, offX:0, offY:0, overlay:null };
+const LS = { phase:'idle', path:[], el:null, ox:0, oy:0, x:0, y:0, w:0, h:0, dragging:false, offX:0, offY:0, overlay:null, recs:[] };
 const canvasArea  = document.getElementById('canvas-area');
 const app         = document.getElementById('app');
 const uploadScreen= document.getElementById('upload-screen');
@@ -1458,6 +1459,7 @@ async function restorePageDrawing(n) {
   // Restore shapes
   S.shapes = JSON.parse(JSON.stringify(st.shapes || []));
   S.nextId = st.nextId || 1;
+  S.strokes = (st.strokes || []).slice();
 
   // FIX: Restore pen drawing từ penDataURL
   if (st.penDataURL) {
@@ -1679,7 +1681,7 @@ async function _restoreQuick(n){
   } else if(st.penSnap){
     try{drawCtx.putImageData(st.penSnap,0,0);}catch(e){}
   }
-  S.shapes=JSON.parse(JSON.stringify(st.shapes||[]));S.nextId=st.nextId||1;shapeDirty=true;_renderShapes();
+  S.shapes=JSON.parse(JSON.stringify(st.shapes||[]));S.nextId=st.nextId||1;S.strokes=(st.strokes||[]).slice();shapeDirty=true;_renderShapes();
 }
 async function captureAllPages(){
   const total=S.pages.length,btn=document.getElementById('btn-capture-all');
@@ -1989,13 +1991,13 @@ function savePageState(n){
   tc.getContext('2d').putImageData(penSnap,0,0);
   // FIX: dùng PNG để giữ transparency (nét vẽ có viền trong suốt)
   const penDataURL=tc.toDataURL('image/png');
-  S.pageStates[n]={penSnap,penDataURL,shapes:JSON.parse(JSON.stringify(S.shapes)),nextId:S.nextId};
+  S.pageStates[n]={penSnap,penDataURL,shapes:JSON.parse(JSON.stringify(S.shapes)),nextId:S.nextId,strokes:S.strokes.slice()};
   dirtyPages.add(n);
 }
 
 function initPageState(n){
   if(!S.pageStates[n])S.pageStates[n]={penSnap:drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height),penDataURL:null,shapes:[],nextId:1};
-  S.shapes=JSON.parse(JSON.stringify(S.pageStates[n].shapes));S.nextId=S.pageStates[n].nextId;
+  S.shapes=JSON.parse(JSON.stringify(S.pageStates[n].shapes));S.nextId=S.pageStates[n].nextId;S.strokes=(S.pageStates[n].strokes||[]).slice();
   S.history=[];S.histIdx=-1;saveHistory();
 }
 
@@ -2135,6 +2137,11 @@ function liftSelection(path){
   // 3. Xóa phần đó khỏi lớp bút
   drawCtx.save();lassoPathTo(drawCtx,path);drawCtx.clip();drawCtx.clearRect(0,0,W,H);drawCtx.restore();
 
+  // 3b. Các nét có bản ghi nằm trọn trong vòng khoanh → dời cùng (giữ nét độc lập sau khi đặt xuống)
+  const carried=S.strokes.filter(o=>{const g=recInfo(o).s;return g.length&&g.every(q=>pointInPoly(q[0],q[1],path)&&pointInPoly(q[2],q[3],path));});
+  if(carried.length)S.strokes=S.strokes.filter(o=>!carried.includes(o));
+  LS.recs=carried;
+
   // 4. Hiện canvas nổi để kéo
   wrapper.insertBefore(el,hitCanvas);
   LS.el=el;LS.w=w;LS.h=h;LS.ox=LS.x=minX+x0;LS.oy=LS.y=minY+y0;
@@ -2145,12 +2152,14 @@ function liftSelection(path){
 }
 function lassoRemove(){
   if(LS.el&&LS.el.parentNode)LS.el.parentNode.removeChild(LS.el);
-  LS.el=null;LS.phase='idle';LS.dragging=false;LS.path=[];lassoClearOverlay();
+  LS.el=null;LS.phase='idle';LS.dragging=false;LS.path=[];LS.recs=[];lassoClearOverlay();
   const bar=document.getElementById('lasso-bar');if(bar)bar.classList.remove('show');
 }
 function commitLasso(){                                     // đặt vùng đang dời xuống vị trí hiện tại
   if(LS.phase!=='floating'||!LS.el)return;
   drawCtx.drawImage(LS.el,Math.round(LS.x),Math.round(LS.y));
+  const mdx=Math.round(LS.x)-LS.ox,mdy=Math.round(LS.y)-LS.oy;
+  for(const r of LS.recs)S.strokes.push(moveRec(r,mdx,mdy));   // bản ghi đi theo nét đến chỗ mới
   lassoRemove();
   saveHistory();scheduleAutosave();
 }
@@ -2170,6 +2179,161 @@ function lassoDelete(){                                     // xóa luôn phần
 ══════════════════════════════════════════════════ */
 let ctxPending=null;
 
+/* ══════════════════════════════════════════════════
+   NÉT ĐỘC LẬP — mỗi nét bút / hình toán học được ghi lại thành một "bản ghi" riêng
+   (danh sách đoạn thẳng + màu + độ dày). Khi chuột phải vào nét nào thì chỉ nhấc đúng
+   nét đó ra, dù hai nét có chạm/sát nhau. Chỗ giao nhau được vá lại bằng nét nằm dưới.
+   Nét cũ không có bản ghi (tải từ cloud, dời bằng khoanh vùng...) → dùng cách loang điểm ảnh.
+══════════════════════════════════════════════════ */
+const _recCache=new WeakMap();
+function recSegs(r){
+  if(r.kind==='pen'){
+    const p=r.pts;if(!p.length)return [];
+    if(p.length===1)return [[p[0].x,p[0].y,p[0].x,p[0].y]];
+    const o=[];for(let i=1;i<p.length;i++)o.push([p[i-1].x,p[i-1].y,p[i].x,p[i].y]);return o;
+  }
+  const {x1,y1,x2,y2}=r,cx=(x1+x2)/2,o=[],L=(a,b,c,d)=>o.push([a,b,c,d]);
+  switch(r.tool){
+    case 'line':L(x1,y1,x2,y2);break;
+    case 'rect':L(x1,y1,x2,y1);L(x2,y1,x2,y2);L(x2,y2,x1,y2);L(x1,y2,x1,y1);break;
+    case 'triangle':L(cx,y1,x2,y2);L(x2,y2,x1,y2);L(x1,y2,cx,y1);break;
+    case 'rightTri':{const m=Math.min(Math.abs(x2-x1),Math.abs(y2-y1))*0.12;
+      L(x1,y1,x1,y2);L(x1,y2,x2,y2);L(x2,y2,x1,y1);L(x1,y2-m,x1+m,y2-m);L(x1+m,y2-m,x1+m,y2);break;}
+    case 'arrow':{const dx=x2-x1,dy=y2-y1,a=Math.atan2(dy,dx),al=Math.min(20,Math.hypot(dx,dy)*0.25);
+      L(x1,y1,x2,y2);L(x2,y2,x2-al*Math.cos(a-0.4),y2-al*Math.sin(a-0.4));L(x2,y2,x2-al*Math.cos(a+0.4),y2-al*Math.sin(a+0.4));break;}
+    case 'grid':{const st=Math.min(Math.abs(x2-x1),Math.abs(y2-y1))/5;
+      if(st>0.5){for(let gx=x1;gx<=x2+0.5;gx+=st)L(gx,y1,gx,y2);for(let gy=y1;gy<=y2+0.5;gy+=st)L(x1,gy,x2,gy);}break;}
+  }
+  return o;
+}
+function recInfo(r){
+  let c=_recCache.get(r);
+  if(!c){
+    const s=recSegs(r);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+    for(const g of s){x0=Math.min(x0,g[0],g[2]);x1=Math.max(x1,g[0],g[2]);y0=Math.min(y0,g[1],g[3]);y1=Math.max(y1,g[1],g[3]);}
+    c={s,x0,y0,x1,y1};_recCache.set(r,c);
+  }
+  return c;
+}
+function segDist(px,py,g){
+  const dx=g[2]-g[0],dy=g[3]-g[1],l2=dx*dx+dy*dy;
+  let t=l2?((px-g[0])*dx+(py-g[1])*dy)/l2:0;t=Math.max(0,Math.min(1,t));
+  return Math.hypot(px-(g[0]+t*dx),py-(g[1]+t*dy));
+}
+function recDist(r,x,y){let m=1e9;for(const g of recInfo(r).s){const d=segDist(x,y,g);if(d<m)m=d;}return m;}
+function recPaint(ctx,r,ox,oy,extra,color){
+  ctx.save();ctx.translate(-ox,-oy);
+  ctx.lineWidth=r.size+(extra||0);ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=color;ctx.fillStyle=color;
+  ctx.beginPath();
+  for(const g of recInfo(r).s){
+    if(g[0]===g[2]&&g[1]===g[3]){ctx.moveTo(g[0]+r.size/2+(extra||0)/2,g[1]);ctx.arc(g[0],g[1],r.size/2+(extra||0)/2,0,Math.PI*2);}
+    else{ctx.moveTo(g[0],g[1]);ctx.lineTo(g[2],g[3]);}
+  }
+  ctx.stroke();ctx.fill();ctx.restore();
+}
+function moveRec(r,dx,dy){
+  if(!dx&&!dy)return r;
+  if(r.kind==='pen')return {...r,pts:r.pts.map(p=>({x:p.x+dx,y:p.y+dy}))};
+  return {...r,x1:r.x1+dx,y1:r.y1+dy,x2:r.x2+dx,y2:r.y2+dy};
+}
+function pointInPoly(x,y,poly){
+  let in_=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const a=poly[i],b=poly[j];
+    if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)in_=!in_;
+  }
+  return in_;
+}
+
+/* Tách riêng điểm ảnh của ĐÚNG nét r (chưa ghi gì vào lớp bút) */
+function recLift(r){
+  const W=drawCanvas.width,H=drawCanvas.height,info=recInfo(r),pad=Math.ceil(r.size/2)+3;
+  const bx0=Math.max(0,Math.floor(info.x0)-pad),by0=Math.max(0,Math.floor(info.y0)-pad);
+  const bx1=Math.min(W,Math.ceil(info.x1)+pad),by1=Math.min(H,Math.ceil(info.y1)+pad);
+  const w=bx1-bx0,h=by1-by0;if(w<1||h<1)return null;
+  const raster=(o,extra,color)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');recPaint(x,o,bx0,by0,extra,color);return x.getImageData(0,0,w,h).data;};
+  const own=raster(r,1,'#000'),core=raster(r,0,r.color);
+  const idx=S.strokes.indexOf(r),cov=new Uint8Array(w*h),under=[];
+  S.strokes.forEach((o,i)=>{
+    if(o===r)return;
+    const oi=recInfo(o),p=o.size/2+2;
+    if(oi.x1+p<bx0||oi.x0-p>bx1||oi.y1+p<by0||oi.y0-p>by1)return;
+    if(i>idx){const a=raster(o,0,'#000');for(let k=0;k<w*h;k++)if(a[k*4+3])cov[k]=1;}   // nét vẽ sau, nằm đè lên
+    else under.push(o);                                                                    // nét vẽ trước, nằm dưới
+  });
+  const full=drawCtx.getImageData(bx0,by0,w,h),d=full.data;
+  const fl=new Uint8ClampedArray(w*h*4),lifted=new Uint8Array(w*h);
+  let cnt=0;
+  for(let k=0;k<w*h;k++){
+    const o=k*4;if(!own[o+3])continue;
+    if(cov[k]){                                   // chỗ bị nét khác đè: nét kia giữ nguyên, nét này mang theo màu gốc
+      if(core[o+3]){fl[o]=core[o];fl[o+1]=core[o+1];fl[o+2]=core[o+2];fl[o+3]=core[o+3];}
+      continue;
+    }
+    if(d[o+3]<=8)continue;                        // đã bị tẩy / không có điểm ảnh
+    fl[o]=d[o];fl[o+1]=d[o+1];fl[o+2]=d[o+2];fl[o+3]=d[o+3];
+    d[o]=d[o+1]=d[o+2]=d[o+3]=0;lifted[k]=1;cnt++;
+  }
+  if(!cnt)return null;
+  for(const o of under){                          // vá lại nét nằm dưới ở chỗ giao nhau
+    const a=raster(o,0,o.color);
+    for(let k=0;k<w*h;k++){
+      if(!lifted[k])continue;const q=k*4;
+      if(a[q+3]){d[q]=a[q];d[q+1]=a[q+1];d[q+2]=a[q+2];d[q+3]=a[q+3];}
+    }
+  }
+  let x0=w,y0=h,x1=-1,y1=-1;
+  for(let k=0;k<w*h;k++)if(fl[k*4+3]){const x=k%w,y=(k-x)/w;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  if(x1<0)return null;
+  const q=3;x0=Math.max(0,x0-q);y0=Math.max(0,y0-q);x1=Math.min(w-1,x1+q);y1=Math.min(h-1,y1+q);
+  const cw=x1-x0+1,ch=y1-y0+1;
+  const tmp=document.createElement('canvas');tmp.width=w;tmp.height=h;
+  tmp.getContext('2d').putImageData(new ImageData(fl,w,h),0,0);
+  const el=document.createElement('canvas');el.width=cw;el.height=ch;el.className='lasso-float';
+  el.getContext('2d').drawImage(tmp,-x0,-y0);
+  return {full,bx0,by0,el,x:bx0+x0,y:by0+y0,w:cw,h:ch};
+}
+
+/* Tìm nét (bản ghi) gần con trỏ nhất; hai nét sát nhau thì chọn nét có mép gần hơn, chồng nhau thì chọn nét nằm trên */
+function findStrokeRecAt(x,y){
+  const tol=Math.max(10/S.scale,6),c=[];
+  for(let i=S.strokes.length-1;i>=0;i--){
+    const r=S.strokes[i],inf=recInfo(r),p=tol+r.size/2;
+    if(x<inf.x0-p||x>inf.x1+p||y<inf.y0-p||y>inf.y1+p)continue;
+    const d=recDist(r,x,y)-r.size/2;
+    if(d<=tol)c.push({r,d,i});
+  }
+  c.sort((a,b)=>(Math.max(a.d,0)-Math.max(b.d,0))||(b.i-a.i));
+  for(const e of c)if(recLift(e.r))return e.r;
+  return null;
+}
+function liftRecord(r){
+  commitLasso();
+  const res=recLift(r);if(!res)return false;
+  drawCtx.putImageData(res.full,res.bx0,res.by0);
+  S.strokes=S.strokes.filter(o=>o!==r);
+  wrapper.insertBefore(res.el,hitCanvas);
+  LS.el=res.el;LS.w=res.w;LS.h=res.h;LS.ox=LS.x=res.x;LS.oy=LS.y=res.y;
+  LS.recs=[r];LS.phase='floating';LS.dragging=false;
+  lassoPlace();
+  return true;
+}
+function findRightTarget(p){
+  const shp=hitShape(p.x,p.y);                              // hình tròn
+  if(shp)return {type:'shape',shape:shp};
+  const rec=findStrokeRecAt(p.x,p.y);                       // nét có bản ghi → độc lập hoàn toàn
+  if(rec)return {type:'stroke',rec};
+  const comp=findStrokeAt(p.x,p.y);                         // nét cũ không có bản ghi → loang điểm ảnh
+  if(comp)return {type:'stroke',comp};
+  return null;
+}
+function liftStrokeTarget(t){
+  if(t.rec)return liftRecord(t.rec);
+  if(t.comp){liftComponent(t.comp);return true;}
+  return false;
+}
+
+
 /* Tìm nét (cụm điểm ảnh liền nhau) gần vị trí x,y trên lớp bút */
 function findStrokeAt(x,y){
   const W=drawCanvas.width,H=drawCanvas.height;
@@ -2177,6 +2341,7 @@ function findStrokeAt(x,y){
   const x0=Math.max(0,Math.floor(x)-r),y0=Math.max(0,Math.floor(y)-r);
   const x1=Math.min(W-1,Math.floor(x)+r),y1=Math.min(H-1,Math.floor(y)+r);
   if(x1<x0||y1<y0)return null;
+  {const q=drawCtx.getImageData(x0,y0,x1-x0+1,y1-y0+1).data;let any=false;for(let i=3;i<q.length;i+=4)if(q[i]>8){any=true;break;}if(!any)return null;}
   const full=drawCtx.getImageData(0,0,W,H),d=full.data;
   let best=-1,bd=Infinity;
   for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++){
@@ -2217,7 +2382,7 @@ function findStrokeAt(x,y){
 
 /* Nhấc nét đã tìm ra khỏi lớp bút → canvas nổi (dùng chung trạng thái floating của DỜI NÉT) */
 function liftComponent(c){
-  commitLasso();
+  commitLasso();LS.recs=[];
   const {full,mask,W}=c,d=full.data;
   const w=c.x1-c.x0+1,h=c.y1-c.y0+1;
   const el=document.createElement('canvas');el.width=w;el.height=h;el.className='lasso-float';
@@ -2241,20 +2406,17 @@ function liftComponent(c){
 function showCtxMenu(sx,sy){
   hideCtxMenu();
   const p=toCanvas(sx,sy);
-  let target=null;
-  const shp=hitShape(p.x,p.y);                              // hình tròn nằm trên cùng → ưu tiên
-  if(shp){
-    target={type:'shape',shape:shp};
-    S.selectedId=shp.id;shapeDirty=true;requestRender();updateSelectionUI();
-  }else{
-    const comp=findStrokeAt(p.x,p.y);
-    if(comp){
-      target={type:'stroke',comp};
-      const c=lassoOverlay(),ctx=c.getContext('2d');          // viền nét đứt báo đang chọn nét nào
-      ctx.clearRect(0,0,c.width,c.height);ctx.save();
-      ctx.lineWidth=Math.max(1.5,2/S.scale);ctx.setLineDash([8/S.scale,6/S.scale]);ctx.strokeStyle='#00e5ff';
-      ctx.strokeRect(comp.x0-3,comp.y0-3,comp.x1-comp.x0+7,comp.y1-comp.y0+7);ctx.restore();
-    }
+  const target=findRightTarget(p);
+  if(target&&target.type==='shape'){
+    S.selectedId=target.shape.id;shapeDirty=true;requestRender();updateSelectionUI();
+  }else if(target){
+    let bx0,by0,bx1,by1;
+    if(target.rec){const i=recInfo(target.rec),h=target.rec.size/2;bx0=i.x0-h;by0=i.y0-h;bx1=i.x1+h;by1=i.y1+h;}
+    else{const c=target.comp;bx0=c.x0;by0=c.y0;bx1=c.x1;by1=c.y1;}
+    const c=lassoOverlay(),ctx=c.getContext('2d');          // viền nét đứt báo đang chọn nét nào
+    ctx.clearRect(0,0,c.width,c.height);ctx.save();
+    ctx.lineWidth=Math.max(1.5,2/S.scale);ctx.setLineDash([8/S.scale,6/S.scale]);ctx.strokeStyle='#00e5ff';
+    ctx.strokeRect(bx0-3,by0-3,bx1-bx0+7,by1-by0+7);ctx.restore();
   }
   if(!target)return;                                        // chuột phải vào chỗ trống → không hiện gì
   ctxPending=target;
@@ -2285,7 +2447,7 @@ function startCtxDrag(e){
     onUpFn=()=>onUp();
   }else{
     lassoClearOverlay();
-    liftComponent(t.comp);
+    if(!liftStrokeTarget(t))return;
     setTool('lasso');hideHint();
     LS.dragging=true;LS.offX=p0.x-LS.x;LS.offY=p0.y-LS.y;hitCanvas.style.cursor='grabbing';
     onMv=ev=>{const p=toCanvas(ev.clientX,ev.clientY);lassoMove(p.x,p.y);};
@@ -2299,7 +2461,7 @@ function ctxDelete(){
   const t=ctxPending;if(!t)return;
   hideCtxMenu();
   if(t.type==='shape'){S.selectedId=t.shape.id;deleteSelected();}
-  else{lassoClearOverlay();liftComponent(t.comp);lassoDelete();}
+  else{lassoClearOverlay();if(liftStrokeTarget(t))lassoDelete();}
 }
 /* đóng menu khi bấm ra ngoài / Esc / cuộn chuột */
 window.addEventListener('mousedown',e=>{if(ctxPending&&!e.target.closest('#ctx-menu'))hideCtxMenu();},true);
@@ -2395,16 +2557,21 @@ function _renderShapes(){
    POINTER EVENTS
 ══════════════════════════════════════════════════ */
 hitCanvas.addEventListener('mousedown',e=>{if(e.button!==0)return;e.preventDefault();const p=toCanvas(e.clientX,e.clientY);onDown(p.x,p.y,e.clientX,e.clientY);});
-hitCanvas.addEventListener('mousemove',e=>{e.preventDefault();if(rightPan)return;const p=toCanvas(e.clientX,e.clientY);onMove(p.x,p.y,e.clientX,e.clientY);});
+hitCanvas.addEventListener('mousemove',e=>{e.preventDefault();if(rightPan||rightDrag)return;const p=toCanvas(e.clientX,e.clientY);onMove(p.x,p.y,e.clientX,e.clientY);});
 hitCanvas.addEventListener('mouseup',()=>onUp());
 hitCanvas.addEventListener('mouseleave',()=>onUp());
 
-/* Giữ chuột PHẢI + kéo → di chuyển màn hình (không cần đổi công cụ, không vẽ nhầm) */
-let rightPan=null;
+/* Giữ chuột PHẢI + kéo:
+   • bắt đầu trên một nét / hình tròn → kéo ĐÚNG nét đó (các nét khác, dù sát nhau, đứng yên), thả chuột là đặt xuống
+   • bắt đầu ở chỗ trống → di chuyển màn hình
+   • bấm chuột phải không kéo → hiện menu Di chuyển / Xóa */
+let rightPan=null,rightDrag=null;
 canvasArea.addEventListener('mousedown',e=>{
   if(e.button!==2)return;
   e.preventDefault();
-  rightPan={x:e.clientX,y:e.clientY,px:S.panX,py:S.panY,cursor:hitCanvas.style.cursor,moved:false};
+  const p=toCanvas(e.clientX,e.clientY),t=findRightTarget(p),cur=hitCanvas.style.cursor;
+  if(t)rightDrag={t,x:e.clientX,y:e.clientY,p0:p,moved:false,cursor:cur,orig:t.type==='shape'?{cx:t.shape.cx,cy:t.shape.cy}:null};
+  else rightPan={x:e.clientX,y:e.clientY,px:S.panX,py:S.panY,cursor:cur,moved:false};
   hitCanvas.style.cursor='grabbing';canvasArea.style.cursor='grabbing';
 });
 function endRightPan(){
@@ -2412,7 +2579,40 @@ function endRightPan(){
   hitCanvas.style.cursor=rightPan.cursor;canvasArea.style.cursor='';
   rightPan=null;
 }
+function endRightDrag(){
+  const rd=rightDrag;if(!rd)return null;
+  rightDrag=null;hitCanvas.style.cursor=rd.cursor;canvasArea.style.cursor='';
+  if(rd.moved){
+    if(rd.t.type==='shape'){saveHistory();scheduleAutosave();}
+    else commitLasso();                                   // thả chuột = đặt nét xuống
+  }
+  return rd;
+}
+function beginRightDrag(rd){
+  if(rd.t.type==='shape')return true;
+  commitLasso();
+  let ok=false;
+  if(rd.t.rec)ok=liftRecord(rd.t.rec);
+  else{const comp=findStrokeAt(rd.p0.x,rd.p0.y);if(comp){liftComponent(comp);ok=true;}}
+  if(!ok)return false;
+  document.getElementById('lasso-bar').classList.remove('show');
+  LS.dragging=true;LS.offX=rd.p0.x-LS.x;LS.offY=rd.p0.y-LS.y;
+  return true;
+}
 window.addEventListener('mousemove',e=>{
+  if(rightDrag){
+    if(!(e.buttons&2)){endRightDrag();return;}
+    const rd=rightDrag;
+    if(!rd.moved){
+      if(Math.hypot(e.clientX-rd.x,e.clientY-rd.y)<=4)return;   // >4px mới tính là kéo
+      rd.moved=true;
+      if(!beginRightDrag(rd)){rightDrag=null;hitCanvas.style.cursor=rd.cursor;canvasArea.style.cursor='';return;}
+    }
+    const p=toCanvas(e.clientX,e.clientY);
+    if(rd.t.type==='shape'){const c=rd.t.shape;c.cx=rd.orig.cx+(p.x-rd.p0.x);c.cy=rd.orig.cy+(p.y-rd.p0.y);shapeDirty=true;requestRender();}
+    else{LS.x=p.x-LS.offX;LS.y=p.y-LS.offY;lassoPlace();}
+    return;
+  }
   if(!rightPan)return;
   if(!(e.buttons&2)){endRightPan();return;}            // thả chuột ngoài cửa sổ → dừng
   if(Math.hypot(e.clientX-rightPan.x,e.clientY-rightPan.y)>4)rightPan.moved=true;   // >4px = kéo màn, không phải bấm
@@ -2423,11 +2623,12 @@ window.addEventListener('mousemove',e=>{
 });
 window.addEventListener('mouseup',e=>{
   if(e.button!==2)return;
+  if(rightDrag){const rd=endRightDrag();if(rd&&!rd.moved)showCtxMenu(e.clientX,e.clientY);return;}
   const wasClick=rightPan&&!rightPan.moved;          // thả chuột phải mà không kéo = bấm chuột phải
   endRightPan();
   if(wasClick)showCtxMenu(e.clientX,e.clientY);
 });
-window.addEventListener('blur',endRightPan);
+window.addEventListener('blur',()=>{endRightPan();endRightDrag();});
 canvasArea.addEventListener('touchstart',onTS,{passive:false});
 canvasArea.addEventListener('touchmove',onTM,{passive:false});
 canvasArea.addEventListener('touchend',onTE,{passive:false});
@@ -2485,6 +2686,7 @@ function onDown(x,y,sx,sy){
   if(isMathShape||S.tool==='circle'){S.shapeStart={x,y};return;}
   applyPenStyle();
   drawCtx.beginPath();drawCtx.arc(x,y,S.size/2,0,Math.PI*2);drawCtx.fill();
+  S.curStroke=S.tool==='eraser'?null:{kind:'pen',pts:[{x,y}],color:S.color,size:S.size};
 }
 function onMove(x,y,sx,sy){
   if(S.tool==='pan'){if(!S.isPanning)return;S.panX=S.panStartPX+(sx-S.panStartX);S.panY=S.panStartPY+(sy-S.panStartY);applyTransform();return;}
@@ -2512,6 +2714,7 @@ function onMove(x,y,sx,sy){
   avgX/=_penBuf.length;avgY/=_penBuf.length;
   applyPenStyle();
   drawCtx.beginPath();drawCtx.moveTo(S.lastX,S.lastY);drawCtx.lineTo(avgX,avgY);drawCtx.stroke();
+  if(S.curStroke)S.curStroke.pts.push({x:avgX,y:avgY});
   S.lastX=avgX;S.lastY=avgY;
 }
 function onUp(){
@@ -2533,9 +2736,9 @@ function onUp(){
       const rx=Math.abs(x2-x1)/2,ry=Math.abs(y2-y1)/2;
       if(rx>3||ry>3)S.shapes.push({id:S.nextId++,cx:(x1+x2)/2,cy:(y1+y2)/2,rx,ry,color:S.color,size:S.size});
       shapeDirty=true;requestRender();
-    }else{drawShapeToCanvas(S.tool,x1,y1,x2,y2);}
+    }else{drawShapeToCanvas(S.tool,x1,y1,x2,y2);S.strokes.push({kind:'shape',tool:S.tool,x1,y1,x2,y2,color:S.color,size:S.size});}
     S.shapeStart=null;saveHistory();scheduleAutosave();
-  }else if(!isMathShape&&S.tool!=='circle'){saveHistory();scheduleAutosave();}
+  }else if(!isMathShape&&S.tool!=='circle'){if(S.curStroke){S.strokes.push(S.curStroke);S.curStroke=null;}saveHistory();scheduleAutosave();}
 }
 function applyPenStyle(){
   drawCtx.lineWidth=S.size;drawCtx.lineCap='round';drawCtx.lineJoin='round';
@@ -2548,13 +2751,13 @@ function applyPenStyle(){
 ══════════════════════════════════════════════════ */
 function saveHistory(){
   S.history=S.history.slice(0,S.histIdx+1);
-  S.history.push({penSnap:drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height),shapes:JSON.parse(JSON.stringify(S.shapes))});
+  S.history.push({penSnap:drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height),shapes:JSON.parse(JSON.stringify(S.shapes)),strokes:S.strokes.slice()});
   if(S.history.length>30)S.history.shift();else S.histIdx=S.history.length-1;
   updateHistoryBtns();
 }
 function undo(){commitLasso();if(S.histIdx<=0){showToast('⚠️ Không còn undo');return;}S.histIdx--;restoreHistory(S.history[S.histIdx]);scheduleAutosave();}
 function redo(){commitLasso();if(S.histIdx>=S.history.length-1){showToast('⚠️ Không còn redo');return;}S.histIdx++;restoreHistory(S.history[S.histIdx]);scheduleAutosave();}
-function restoreHistory(h){drawCtx.putImageData(h.penSnap,0,0);S.shapes=JSON.parse(JSON.stringify(h.shapes));S.selectedId=null;shapeDirty=true;requestRender();updateHistoryBtns();updateSelectionUI();}
+function restoreHistory(h){drawCtx.putImageData(h.penSnap,0,0);S.shapes=JSON.parse(JSON.stringify(h.shapes));S.strokes=(h.strokes||[]).slice();S.selectedId=null;shapeDirty=true;requestRender();updateHistoryBtns();updateSelectionUI();}
 function updateHistoryBtns(){document.getElementById('btn-undo').style.opacity=S.histIdx>0?'1':'0.35';document.getElementById('btn-redo').style.opacity=S.histIdx<S.history.length-1?'1':'0.35';}
 
 /* ══════════════════════════════════════════════════
@@ -2562,7 +2765,7 @@ function updateHistoryBtns(){document.getElementById('btn-undo').style.opacity=S
 ══════════════════════════════════════════════════ */
 function clearCanvas(){
   if(!confirm('Xóa toàn bộ nét vẽ trang này?'))return;
-  lassoRemove();clearPenCanvas();clearShapeCanvas();S.shapes=[];S.selectedId=null;
+  lassoRemove();clearPenCanvas();clearShapeCanvas();S.shapes=[];S.strokes=[];S.selectedId=null;
   saveHistory();updateSelectionUI();scheduleAutosave();showToast('🗑️ Đã xóa');
 }
 function clearPenCanvas(){drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height);}
@@ -2572,7 +2775,7 @@ function goHome(){
   saveToCloud();
   S.pdfDoc=null;S.pages=[];S.pageStates=[];clearPenCanvas();clearShapeCanvas();
   bgCtx.clearRect(0,0,bgCanvas.width,bgCanvas.height);
-  S.shapes=[];S.history=[];S.histIdx=-1;S.selectedId=null;
+  S.shapes=[];S.strokes=[];S.history=[];S.histIdx=-1;S.selectedId=null;
   stagedFiles=[];fileInput.value='';pageNav.classList.remove('visible');
   app.classList.remove('active');uploadScreen.style.display='flex';
   document.getElementById('preview-strip').classList.remove('has-files');
