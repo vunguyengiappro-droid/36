@@ -2001,6 +2001,21 @@ function zoomStep(dir){
   S.panX=cx-(cx-S.panX)*(ns/S.scale);S.panY=cy-(cy-S.panY)*(ns/S.scale);S.scale=ns;applyTransform();
 }
 
+/* Cuộn chuột (hoặc pinch trên touchpad) → phóng to / thu nhỏ quanh vị trí con trỏ */
+canvasArea.addEventListener('wheel',e=>{
+  e.preventDefault();                                   // chặn trang bị cuộn / trình duyệt zoom cả trang
+  let dy=e.deltaY;
+  if(e.deltaMode===1)dy*=16;else if(e.deltaMode===2)dy*=canvasArea.clientHeight;   // dòng/trang → pixel
+  const k=e.ctrlKey?0.01:0.0015;                        // touchpad pinch (ctrl+wheel) cần hệ số lớn hơn
+  const ns=Math.max(0.1,Math.min(8,S.scale*Math.exp(-dy*k)));
+  if(ns===S.scale)return;
+  const r=canvasArea.getBoundingClientRect();
+  const mx=e.clientX-r.left,my=e.clientY-r.top;         // điểm trên canvas dưới con trỏ phải đứng yên
+  S.panX=mx-(mx-S.panX)*(ns/S.scale);
+  S.panY=my-(my-S.panY)*(ns/S.scale);
+  S.scale=ns;applyTransform();
+},{passive:false});
+
 /* ══════════════════════════════════════════════════
    TOOLS
 ══════════════════════════════════════════════════ */
