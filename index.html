@@ -2102,9 +2102,32 @@ function _renderShapes(){
    POINTER EVENTS
 ══════════════════════════════════════════════════ */
 hitCanvas.addEventListener('mousedown',e=>{if(e.button!==0)return;e.preventDefault();const p=toCanvas(e.clientX,e.clientY);onDown(p.x,p.y,e.clientX,e.clientY);});
-hitCanvas.addEventListener('mousemove',e=>{e.preventDefault();const p=toCanvas(e.clientX,e.clientY);onMove(p.x,p.y,e.clientX,e.clientY);});
+hitCanvas.addEventListener('mousemove',e=>{e.preventDefault();if(rightPan)return;const p=toCanvas(e.clientX,e.clientY);onMove(p.x,p.y,e.clientX,e.clientY);});
 hitCanvas.addEventListener('mouseup',()=>onUp());
 hitCanvas.addEventListener('mouseleave',()=>onUp());
+
+/* Giữ chuột PHẢI + kéo → di chuyển màn hình (không cần đổi công cụ, không vẽ nhầm) */
+let rightPan=null;
+canvasArea.addEventListener('mousedown',e=>{
+  if(e.button!==2)return;
+  e.preventDefault();
+  rightPan={x:e.clientX,y:e.clientY,px:S.panX,py:S.panY,cursor:hitCanvas.style.cursor};
+  hitCanvas.style.cursor='grabbing';canvasArea.style.cursor='grabbing';
+});
+function endRightPan(){
+  if(!rightPan)return;
+  hitCanvas.style.cursor=rightPan.cursor;canvasArea.style.cursor='';
+  rightPan=null;
+}
+window.addEventListener('mousemove',e=>{
+  if(!rightPan)return;
+  if(!(e.buttons&2)){endRightPan();return;}            // thả chuột ngoài cửa sổ → dừng
+  S.panX=rightPan.px+(e.clientX-rightPan.x);
+  S.panY=rightPan.py+(e.clientY-rightPan.y);
+  applyTransform();
+});
+window.addEventListener('mouseup',e=>{if(e.button===2)endRightPan();});
+window.addEventListener('blur',endRightPan);
 canvasArea.addEventListener('touchstart',onTS,{passive:false});
 canvasArea.addEventListener('touchmove',onTM,{passive:false});
 canvasArea.addEventListener('touchend',onTE,{passive:false});
