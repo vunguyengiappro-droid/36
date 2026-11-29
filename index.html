@@ -801,7 +801,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     </div>
     <div class="tb-sep"></div>
     <button class="tb-btn" id="btn-math" onclick="toggleMathPanel()">📐<span class="lbl">TOÁN</span></button>
-    <button class="tb-btn" id="btn-blank" onclick="addBlankSpace()" title="Thêm khoảng trống trắng dưới đề để viết đáp án (bấm nhiều lần để thêm nhiều)">➕<span class="lbl">CHỖ VIẾT</span></button>
+    <button class="tb-btn" id="btn-blank" onclick="addBlankSpace()" title="Chèn khoảng trống để viết đáp án: chạm vào đề để chọn chỗ (như Ctrl+Enter trong Word), hoặc thêm ở cuối trang">➕<span class="lbl">CHỖ VIẾT</span></button>
     <div class="tb-sep"></div>
     <button class="tb-btn hidden" id="btn-duplicate" onclick="duplicateSelected()">📋<span class="lbl">COPY</span></button>
     <button class="tb-btn danger hidden" id="btn-del" onclick="deleteSelected()">✂️<span class="lbl">XÓA</span></button>
@@ -3828,16 +3828,124 @@ testConnection().then(async ok=>{
 });
 </script>
 <script>
-/* ═══ THÊM KHOẢNG TRỐNG phía dưới đề để viết đáp án (mỗi lần bấm thêm ~1 màn hình; nét vẽ + đề giữ nguyên) ═══ */
+/* ═══ THÊM KHOẢNG TRỐNG để viết đáp án — giống Ctrl+Enter trong Word ═══
+   Bấm ➕ CHỖ VIẾT → chạm vào đề, ngay dưới dòng chữ cuối (hiện vạch xanh) → "Chèn ở đây".
+   Mọi thứ bên dưới vạch (đề, nét vẽ, vòng tròn) bị đẩy xuống; phần bên trên giữ nguyên.
+   "Cuối trang" = thêm ở cuối như cũ. Chèn xong vẫn ở chế độ này để bấm thêm nhiều lần. */
 function blankLoadImg(u){return new Promise((ok,no)=>{const i=new Image();if(!u.startsWith('data:'))i.crossOrigin='anonymous';
   i.onload=()=>ok(i);i.onerror=()=>no(new Error('Không đọc được ảnh nền'));i.src=u;});}
 let _blankBusy=false;
-async function addBlankSpace(){
+const BL={on:false,y:null,mult:1,prevTool:'pen',page:0,scale:0,timer:null,ptr:new Map(),bad:false};
+
+(function(){const st=document.createElement('style');st.textContent=`
+#blankBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--toolbar-h) + 8px);z-index:450;display:none;
+  max-width:96vw;background:var(--surface);border:1px solid rgba(0,229,255,.35);border-radius:12px;padding:8px 10px;
+  box-shadow:0 6px 24px rgba(0,0,0,.5);font-family:var(--mono);color:var(--text)}
+#blankBar.show{display:block}
+#blankBar .bb-msg{font-size:11px;font-weight:700;color:var(--accent);text-align:center;margin-bottom:7px;line-height:1.35}
+#blankBar .bb-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
+#blankBar button{border:1px solid var(--border);background:var(--surface2);color:var(--text);border-radius:8px;
+  padding:7px 10px;font-size:12px;font-weight:700;font-family:var(--mono);cursor:pointer;min-height:34px}
+#blankBar button:active{background:var(--surface3)}
+#blankBar button.go{background:var(--accent);color:#000;border-color:var(--accent)}
+#blankBar button.go:disabled{opacity:.35}
+#blankBar button.on{background:rgba(0,229,255,.18);color:var(--accent);border-color:var(--accent)}
+#blankBar .bb-lbl{font-size:10px;color:var(--muted)}
+#blankBar .bb-seg{display:flex;gap:3px;align-items:center}
+`;document.head.appendChild(st);
+const bar=document.createElement('div');bar.id='blankBar';
+bar.innerHTML=`<div class="bb-msg" id="bbMsg"></div><div class="bb-row">
+<button data-a="up" title="Dời vạch lên">▲</button><button data-a="dn" title="Dời vạch xuống">▼</button>
+<span class="bb-seg"><span class="bb-lbl">màn:</span><button data-m="0.5">½</button><button data-m="1" class="on">1</button><button data-m="2">2</button></span>
+<button class="go" id="bbGo" data-a="go">➕ Chèn ở đây</button>
+<button data-a="end">⬇ Cuối trang</button><button data-a="x">✕</button></div>`;
+document.body.appendChild(bar);
+bar.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.m){BL.mult=parseFloat(b.dataset.m);blBar();return;}
+  const a=b.dataset.a;
+  if(a==='x')blClose();
+  else if(a==='go')blInsert(false);
+  else if(a==='end')blInsert(true);
+  else if((a==='up'||a==='dn')&&BL.y!=null){const st=Math.max(1,Math.round(4/(S.scale||1)));blSet(BL.y+(a==='dn'?st:-st));}
+});
+/* chạm 1 lần (không kéo / không pinch) lên đề = chọn vị trí chèn; kéo & zoom vẫn hoạt động như bình thường */
+canvasArea.addEventListener('pointerdown',e=>{if(!BL.on)return;BL.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY,t:performance.now(),moved:false});if(BL.ptr.size>1)BL.bad=true;},true);
+canvasArea.addEventListener('pointermove',e=>{const p=BL.ptr.get(e.pointerId);if(p&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>10)p.moved=true;},true);
+canvasArea.addEventListener('pointerup',e=>{
+  if(!BL.on)return;const p=BL.ptr.get(e.pointerId);BL.ptr.delete(e.pointerId);if(!p)return;
+  const ok=!BL.bad&&!p.moved&&performance.now()-p.t<600;if(!BL.ptr.size)BL.bad=false;
+  if(ok)blSet(toCanvas(e.clientX,e.clientY).y);
+},true);
+canvasArea.addEventListener('pointercancel',e=>{BL.ptr.delete(e.pointerId);if(!BL.ptr.size)BL.bad=false;},true);
+/* bấm nút khác trên thanh công cụ → thoát chế độ chèn, trả lại công cụ cũ rồi nút đó chạy như thường */
+document.getElementById('toolbar').addEventListener('click',e=>{
+  if(BL.on&&e.target.closest('.tb-btn')&&!e.target.closest('#btn-blank'))blClose(true);
+},true);})();
+
+function blBar(){
+  const m=document.getElementById('bbMsg'),go=document.getElementById('bbGo');
+  m.textContent=BL.y==null?'👆 Chạm vào đề, ngay dưới dòng chữ cuối, để chọn chỗ chèn':'✅ Đã chọn vị trí • chỉnh ▲▼ nếu cần rồi bấm Chèn';
+  go.disabled=BL.y==null;
+  document.querySelectorAll('#blankBar [data-m]').forEach(b=>b.classList.toggle('on',parseFloat(b.dataset.m)===BL.mult));
+}
+function blMarker(){
+  let m=document.getElementById('blankLine');
+  if(!m){m=document.createElement('div');m.id='blankLine';m.innerHTML='<span></span>';wrapper.appendChild(m);}
+  return m;
+}
+function blDraw(){
+  const m=blMarker();
+  if(!BL.on||BL.y==null){m.style.display='none';return;}
+  const s=S.scale||1;BL.scale=s;
+  m.style.cssText=`position:absolute;left:0;width:${S.canvasW}px;top:${BL.y}px;height:0;border-top:${Math.max(1,2.5/s)}px dashed #00e5ff;box-shadow:0 0 ${6/s}px #00e5ff;z-index:50;pointer-events:none;`;
+  const sp=m.firstChild;sp.textContent='➕ chèn khoảng trống ở đây';
+  sp.style.cssText=`position:absolute;left:${8/s}px;top:${-24/s}px;font:700 ${11/s}px monospace;background:#00e5ff;color:#000;padding:${2/s}px ${6/s}px;border-radius:${4/s}px;white-space:nowrap`;
+}
+function blSet(y){
+  BL.y=Math.max(1,Math.min(S.canvasH,Math.round(y)));
+  blDraw();blBar();
+}
+function blClose(restore=true){
+  if(!BL.on)return;
+  BL.on=false;BL.y=null;clearInterval(BL.timer);BL.timer=null;BL.ptr.clear();BL.bad=false;
+  blDraw();document.getElementById('blankBar').classList.remove('show');
+  const b=document.getElementById('btn-blank');if(b)b.classList.remove('active');
+  if(restore&&BL.prevTool!=='pan')setTool(BL.prevTool);
+  longSyncTouch();
+}
+function addBlankSpace(){                       // nút ➕ CHỖ VIẾT: bật / tắt chế độ chọn chỗ chèn
+  if(_blankBusy)return;
+  if(BL.on){blClose();return;}
+  if(!S.pages.length)return;
+  const pg=S.pages[S.currentPage-1];
+  if(!pg||pg.type!=='image'||!pg.imgUrl){showToast('⚠️ Trang này không thêm được chỗ viết');return;}
+  commitLasso();
+  BL.on=true;BL.y=null;BL.page=S.currentPage;BL.prevTool=S.tool;
+  if(S.tool!=='pan'){                           // chuyển sang bàn tay: kéo = cuộn, không vẽ nhầm
+    S.tool='pan';S.selectedId=null;
+    document.querySelectorAll('.tb-btn[id^="btn-"]').forEach(x=>x.classList.remove('active','pan-mode'));
+    const pb=document.getElementById('btn-pan');if(pb)pb.classList.add('pan-mode');
+    hitCanvas.style.cursor='grab';shapeDirty=true;requestRender();updateSelectionUI();
+  }
+  document.getElementById('btn-blank').classList.add('active');
+  longSyncTouch();
+  document.getElementById('blankBar').classList.add('show');
+  blBar();blDraw();
+  BL.timer=setInterval(()=>{                    // đổi trang → thoát; zoom → vẽ lại vạch cho đúng cỡ
+    if(S.currentPage!==BL.page)blClose(false);
+    else if(S.scale!==BL.scale)blDraw();
+  },300);
+}
+async function blInsert(atEnd){
   if(_blankBusy||!S.pages.length)return;
   const cur=S.currentPage,pg=S.pages[cur-1];
   if(!pg||pg.type!=='image'||!pg.imgUrl){showToast('⚠️ Trang này không thêm được chỗ viết');return;}
   const W=S.canvasW,H0=S.canvasH,aw=canvasArea.clientWidth||W,ah=canvasArea.clientHeight||W;
-  const extra=Math.max(400,Math.round(W*ah/aw)),H1=H0+extra;
+  let Y=atEnd?H0:BL.y;
+  if(Y==null){showToast('👆 Chạm vào đề để chọn chỗ chèn trước');return;}
+  Y=Math.max(1,Math.min(H0,Math.round(Y)));
+  const extra=Math.max(200,Math.round(Math.max(400,W*ah/aw)*BL.mult)),H1=H0+extra;
   if(H1>LONG.MAXH||W*H1>LONG.MAXPX*1.15){showToast('⚠️ Trang đã quá dài, không thêm được nữa');return;}
   _blankBusy=true;showLoading('Đang thêm chỗ viết...');
   try{
@@ -3845,17 +3953,43 @@ async function addBlankSpace(){
     const bgImg=await blankLoadImg(pg.imgUrl);
     const pen=document.createElement('canvas');pen.width=W;pen.height=H0;pen.getContext('2d').drawImage(drawCanvas,0,0);
     setupCanvases(W,H1);
-    bgCtx.fillStyle='#fff';bgCtx.fillRect(0,0,W,H1);bgCtx.drawImage(bgImg,0,0,W,H0);
-    drawCtx.clearRect(0,0,W,H1);drawCtx.drawImage(pen,0,0);
+    /* nền: phần trên vạch giữ nguyên, phần dưới vạch dời xuống `extra` px, khoảng giữa để trắng */
+    const k=bgImg.naturalHeight/H0,iw=bgImg.naturalWidth;
+    bgCtx.fillStyle='#fff';bgCtx.fillRect(0,0,W,H1);
+    if(Y>0)bgCtx.drawImage(bgImg,0,0,iw,Y*k,0,0,W,Y);
+    if(Y<H0)bgCtx.drawImage(bgImg,0,Y*k,iw,(H0-Y)*k,0,Y+extra,W,H0-Y);
+    /* nét vẽ (lớp bút): cắt và dời giống hệt nền */
+    drawCtx.clearRect(0,0,W,H1);
+    if(Y>0)drawCtx.drawImage(pen,0,0,W,Y,0,0,W,Y);
+    if(Y<H0)drawCtx.drawImage(pen,0,Y,W,H0-Y,0,Y+extra,W,H0-Y);
+    /* dữ liệu đi kèm: vòng tròn + bản ghi nét (dùng cho tẩy / chọn nét) dời theo */
+    if(Y<H0){
+      for(const c of S.shapes)if(c.cy>=Y)c.cy+=extra;
+      S.strokes=S.strokes.map(r=>{
+        if(r.kind==='pen')return {...r,pts:r.pts.map(p=>p.y>=Y?{x:p.x,y:p.y+extra}:p)};
+        return (r.y1+r.y2)/2>=Y?moveRec(r,0,extra):r;
+      });
+    }
+    S.selectedId=null;
     clearShapeCanvas();shapeDirty=true;_renderShapes();
     pg.imgUrl=bgCanvas.toDataURL('image/jpeg',0.85);pg.imgW=W;pg.imgH=H1;pg.long=true;
-    if(pg.cuts)pg.cuts.push({y:H0,h:extra});
+    if(Array.isArray(pg.cuts)){                 // ghi lại các đoạn: tách đoạn bị cắt, dời các đoạn phía dưới
+      const out=[];
+      for(const c of pg.cuts){
+        if(c.y>=Y)out.push({y:c.y+extra,h:c.h});
+        else if(c.y+c.h>Y){out.push({y:c.y,h:Y-c.y});out.push({y:Y+extra,h:c.y+c.h-Y});}
+        else out.push(c);
+      }
+      out.push({y:Y,h:extra});out.sort((a,b)=>a.y-b.y);pg.cuts=out;
+    }
     S.history=[];S.histIdx=-1;saveHistory();
     savePageState(cur);scheduleAutosave();
+    if(!S.long)setLongMode(true);               // trang đã dài hơn màn hình → bật cuộn dọc
     fitToArea();
-    requestAnimationFrame(()=>{canvasArea.scrollTop=Math.max(0,(H0-60)*S.scale);});   // cuộn tới chỗ trống vừa thêm
+    if(BL.on&&!atEnd){BL.scale=0;blDraw();}else if(BL.on){BL.y=null;blDraw();blBar();}
+    requestAnimationFrame(()=>{canvasArea.scrollTop=Math.max(0,(Y-60)*S.scale);});   // cuộn tới chỗ trống vừa thêm
     hideLoading();showToast('➕ Đã thêm chỗ viết đáp án');
-    uploadPagesToCloud();   // đẩy nền mới (dài hơn) lên cloud
+    uploadPagesToCloud();
   }catch(e){console.error(e);hideLoading();showToast('❌ '+e.message);}
   finally{_blankBusy=false;}
 }
