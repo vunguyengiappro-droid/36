@@ -1187,10 +1187,10 @@ async function uploadToCloudinary(dataUrl) {
 /* Thử lần lượt: Cloudinary → Catbox */
 async function uploadImageHost(dataUrl) {
   if (CLOUDINARY_CLOUD && CLOUDINARY_PRESET) {
-    try { return await uploadToCloudinary(dataUrl); }
-    catch (e) { console.warn('[BG] Cloudinary lỗi, thử Catbox:', e); showToast('⚠️ Cloudinary lỗi: ' + (e.message || e)); }
-  }
-  return await uploadToCatbox(dataUrl);
+    try { const u = await uploadToCloudinary(dataUrl); window._bgHost = 'Cloudinary'; console.log('[BG] ✔ Đã lưu lên Cloudinary:', u); return u; }
+    catch (e) { window._cloudErr = (e && e.message) || String(e); console.error('[BG] ✘ Cloudinary lỗi:', e); }
+  } else window._cloudErr = 'Chưa điền CLOUDINARY_CLOUD / CLOUDINARY_PRESET';
+  const u2 = await uploadToCatbox(dataUrl); window._bgHost = 'Catbox'; console.log('[BG] ✔ Đã lưu lên Catbox:', u2); return u2;
 }
 async function uploadToCatbox(dataUrl) {
   const blob = await (await fetch(dataUrl)).blob();
@@ -1233,6 +1233,7 @@ async function cloudSaveBgImage(sessionId, pageNum, imgUrl, keepSize) {
       if (pageNum === 1) await db.ref(`exam_sessions/${sessionId}/bg_image`).set(link);
       return true;
     } catch (ce) {
+      window._bgHost = 'Firebase'; window._catboxErr = (ce && ce.message) || String(ce);
       console.warn('[BG] Catbox lỗi, lưu tạm vào Firebase:', ce);
       if (keepSize) {                                      // ảnh nền dài: Catbox lỗi → lưu thẳng vào Firebase, cắt thành nhiều mảnh chuỗi nhỏ
         try {
@@ -2326,6 +2327,7 @@ async function startExam(){
 
 /* Đẩy toàn bộ ảnh đề + phiên lên Firebase (dùng chung cho ảnh và PDF) */
 async function uploadPagesToCloud(){
+  window._bgHost=null;window._cloudErr='';window._catboxErr='';
   setCloudIndicator('saving');
   showToast('☁️ Đang lưu ảnh đề lên cloud...');
   let failed=0;
@@ -2341,7 +2343,14 @@ async function uploadPagesToCloud(){
     }
     await saveToCloud();
     if(failed){showToast(`⚠️ ${failed} ảnh chưa lưu được lên cloud`);setCloudIndicator('error');}
-    else{showToast('✅ Đã lưu ảnh đề & bài làm lên Firebase!');setCloudIndicator('saved');}
+    else{
+      const h=window._bgHost||'Firebase';
+      if(h==='Cloudinary')showToast('✅ Ảnh đề đã lưu lên Cloudinary, link lưu ở Firebase');
+      else{   // đọc kỹ lý do, toast ngắn dễ bị che nên in cả ra Console
+        const why=window._cloudErr?('Cloudinary: '+window._cloudErr):'';
+        console.warn('[BG] Ảnh đang nằm ở '+h+'. '+why+(window._catboxErr?' | Catbox: '+window._catboxErr:''));
+        showToast('⚠️ Ảnh lưu ở '+h+(why?' — '+why:'')); }
+      setCloudIndicator('saved');}
     syncHistoryFromCloud();
   }catch(e){
     console.error('[uploadPagesToCloud]',e);
