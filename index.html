@@ -2095,15 +2095,20 @@ canvasArea.addEventListener('wheel',e=>{
   e.preventDefault();                                   // chặn trang bị cuộn / trình duyệt zoom cả trang
   let dx=e.deltaX,dy=e.deltaY;
   if(e.deltaMode===1){dx*=16;dy*=16;}else if(e.deltaMode===2){dx*=canvasArea.clientWidth;dy*=canvasArea.clientHeight;}   // dòng/trang → pixel
-  /* phân biệt vuốt 2 ngón trên touchpad với lăn con lăn chuột:
-     chuột = từng nấc lớn, số nguyên, không có deltaX (và không nằm giữa một lượt vuốt touchpad);
-     touchpad = nhiều sự kiện nhỏ / lẻ / có deltaX, liên tục. */
+  /* phân biệt vuốt 2 ngón trên touchpad với lăn con lăn chuột (không dựa vào số nguyên vì Windows scale 125%/150% làm số lẻ):
+     mỗi lượt cuộn mới (cách sự kiện trước >100ms) được phân loại bằng sự kiện ĐẦU TIÊN:
+       chuột  = 1 nấc lớn (|dy|>=30), không lệch ngang, hoặc đơn vị dòng/trang
+       touchpad = bước nhỏ (<30px) hoặc có lệch ngang
+     các sự kiện tiếp theo trong cùng lượt giữ nguyên loại đó (touchpad bắn dồn dập ~60 sự kiện/giây). */
   let tp=false;
   if(typeof TP!=='undefined'&&TP.on&&!e.ctrlKey){
     const now=performance.now();
-    const padLike=e.deltaMode===0&&(dx!==0||!Number.isInteger(dy)||Math.abs(dy)<50);
-    if(padLike)TP.padUntil=now+300;                     // đang trong một lượt vuốt touchpad
-    tp=now<TP.padUntil;
+    if(now-TP.lastWheelEvt>100){
+      const mouseLike=e.deltaMode!==0||(dx===0&&Math.abs(dy)>=30);
+      TP.wheelKind=mouseLike?'mouse':'pad';
+    }
+    TP.lastWheelEvt=now;
+    tp=TP.wheelKind==='pad';
   }
   if(tp){
     TP.lastWheel=performance.now();
@@ -2686,7 +2691,7 @@ function _renderShapes(){
 ══════════════════════════════════════════════════ */
 /* Chế độ TOUCHPAD: tay trái GIỮ phím Space (hoặc Shift) = bút đang đặt xuống → tay phải di ngón trên touchpad để viết.
    Nhả phím = nhấc bút (di chuyển sang chỗ khác không để lại nét). Giữ nút touchpad cũng vẽ được như chuột. */
-const TP={on:false,down:false,src:'',cx:0,cy:0,t:null,keyHeld:false,lastWheel:0,padUntil:0};
+const TP={on:false,down:false,src:'',cx:0,cy:0,t:null,keyHeld:false,lastWheel:0,lastWheelEvt:0,wheelKind:'mouse'};
 
 try{TP.on=localStorage.getItem('examdraw_touchpad')==='1';}catch(_){}
 function tpDown(cx,cy,src){if(TP.down)return;TP.down=true;TP.src=src||'mouse';const p=toCanvas(cx,cy);onDown(p.x,p.y,cx,cy);hitCanvas.classList.add('tp-down');}
