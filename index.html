@@ -1158,6 +1158,40 @@ async function cloudDeleteSession(sessionId) {
       (vd. Cloudflare Worker chuyển tiếp POST tới https://catbox.moe/user/api.php).
    Nếu upload Catbox lỗi, app tự lưu kiểu cũ (base64 vào Firebase) nên không mất ảnh. */
 const CATBOX_ENDPOINT = 'https://catbox.moe/user/api.php';
+/* ═══ CLOUDINARY (nơi lưu ảnh nền chính) ═══
+   Điền 2 giá trị dưới đây (Cloudinary → Settings → Upload → Add upload preset, Signing mode = Unsigned).
+   Để trống thì app tự dùng Catbox rồi Firebase như cũ. */
+const CLOUDINARY_CLOUD  = 'uolzl4yc';   // vd: 'dabc123xyz'
+const CLOUDINARY_PRESET = 'examdraw';   // vd: 'examdraw_unsigned'
+async function uploadToCloudinary(dataUrl) {
+  if (!CLOUDINARY_CLOUD || !CLOUDINARY_PRESET) throw new Error('Chưa cấu hình Cloudinary');
+  let d = dataUrl;
+  for (const q of [0.8, 0.65, 0.5, 0.4]) {            // gói miễn phí nhận tối đa ~10MB/ảnh → giảm chất lượng (giữ nguyên kích thước) nếu quá nặng
+    if (d.length * 0.75 <= 9.5e6) break;
+    d = await recompressKeep(dataUrl, q);
+  }
+  const blob = await (await fetch(d)).blob();
+  if (blob.size > 10 * 1048576) throw new Error('Ảnh quá nặng cho Cloudinary (' + Math.round(blob.size / 1048576) + 'MB)');
+  const form = new FormData();
+  form.append('file', blob, 'page.jpg');
+  form.append('upload_preset', CLOUDINARY_PRESET);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 120000);
+  try {
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD}/image/upload`, { method: 'POST', body: form, signal: ctrl.signal });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.secure_url) throw new Error((j.error && j.error.message) || ('Cloudinary HTTP ' + res.status));
+    return j.secure_url;
+  } finally { clearTimeout(timer); }
+}
+/* Thử lần lượt: Cloudinary → Catbox */
+async function uploadImageHost(dataUrl) {
+  if (CLOUDINARY_CLOUD && CLOUDINARY_PRESET) {
+    try { return await uploadToCloudinary(dataUrl); }
+    catch (e) { console.warn('[BG] Cloudinary lỗi, thử Catbox:', e); showToast('⚠️ Cloudinary lỗi: ' + (e.message || e)); }
+  }
+  return await uploadToCatbox(dataUrl);
+}
 async function uploadToCatbox(dataUrl) {
   const blob = await (await fetch(dataUrl)).blob();
   const form = new FormData();
@@ -1192,7 +1226,7 @@ async function cloudSaveBgImage(sessionId, pageNum, imgUrl, keepSize) {
     }
     console.log(`[BG] Trang ${pageNum}: ${Math.round(data.length * 0.75 / 1024)} KB`);
     try {                                                   // ưu tiên: đưa ảnh lên Catbox, Firebase chỉ lưu link
-      const link = await uploadToCatbox(data);
+      const link = await uploadImageHost(data);
       await withTimeout(db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
         page_num: pageNum, url: link, saved_at: new Date().toISOString()
       }));
@@ -1200,7 +1234,26 @@ async function cloudSaveBgImage(sessionId, pageNum, imgUrl, keepSize) {
       return true;
     } catch (ce) {
       console.warn('[BG] Catbox lỗi, lưu tạm vào Firebase:', ce);
-      if (keepSize) { showToast('⚠️ Ảnh đề dài chưa lưu được lên cloud (Catbox lỗi) — sẽ thử lại'); return false; }
+      if (keepSize) {                                      // ảnh nền dài: Catbox lỗi → lưu thẳng vào Firebase, cắt thành nhiều mảnh chuỗi nhỏ
+        try {
+          let d = data;
+          for (const q of [0.7, 0.55, 0.4, 0.3]) {         // giữ NGUYÊN kích thước, chỉ giảm chất lượng JPEG cho tới khi ≤ ~7MB
+            if (d.length * 0.75 <= 7e6) break;
+            d = await recompressKeep(data, q);
+          }
+          if (d.length * 0.75 > 12e6) throw new Error('Ảnh nền quá nặng (' + Math.round(d.length * 0.75 / 1048576) + 'MB) cho Firebase');
+          const CH = 900000, chunks = {};
+          for (let i = 0, k = 0; i < d.length; i += CH, k++) chunks['c' + k] = d.slice(i, i + CH);
+          await withTimeout(db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
+            page_num: pageNum, n_chunks: Object.keys(chunks).length, chunks, saved_at: new Date().toISOString()
+          }), 120000);
+          return true;
+        } catch (fe) {
+          console.error('[BG] Firebase fallback lỗi', fe);
+          showToast('⚠️ Không lưu được ảnh nền lên Firebase: ' + (fe.message || fe));
+          return false;
+        }
+      }
       if (!_catboxWarned) { _catboxWarned = true; showToast('⚠️ Không đưa được ảnh lên Catbox, lưu tạm vào Firebase'); }
     }
     await withTimeout(db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
@@ -1216,6 +1269,20 @@ async function cloudSaveBgImage(sessionId, pageNum, imgUrl, keepSize) {
   }
 }
 
+/* Nén lại JPEG nhưng GIỮ NGUYÊN kích thước (khác compress() bị giới hạn maxDim) */
+function recompressKeep(dataURL, quality) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(img, 0, 0);
+      const out = c.toDataURL('image/jpeg', quality); c.width = c.height = 1; res(out);
+    };
+    img.onerror = () => res(dataURL);
+    img.src = dataURL;
+  });
+}
+
 async function cloudLoadBgImages(sessionId) {
   try {
     const snap = await db.ref(`exam_bg_images/${sessionId}`).get();
@@ -1224,7 +1291,10 @@ async function cloudLoadBgImages(sessionId) {
       const rows = Object.values(snap.val());
       for (const r of rows) {
         if (!r) continue;
-        if (r.data_url) result[`page_${r.page_num}`] = { dataURL: r.data_url, pageNum: r.page_num };
+        if (r.chunks) {                                      // ảnh nền dài lưu dạng nhiều mảnh
+          let d = ''; for (let k = 0; k < (r.n_chunks || 0); k++) d += (r.chunks['c' + k] || '');
+          if (d) result[`page_${r.page_num}`] = { dataURL: d, pageNum: r.page_num };
+        } else if (r.data_url) result[`page_${r.page_num}`] = { dataURL: r.data_url, pageNum: r.page_num };
         else if (r.url) result[`page_${r.page_num}`] = { dataURL: await urlToDataUrl(r.url), pageNum: r.page_num };
       }
     }
