@@ -1613,9 +1613,9 @@ function scheduleAutosave() {
   setCloudIndicator('saving');
   clearTimeout(autosaveTimer);
   autosaveTimer = setTimeout(() => {
-    if (LS.phase !== 'idle') { scheduleAutosave(); return; }   // đang khoanh/dời nét → chờ xong rồi mới lưu
+    if (LS.phase !== 'idle' || S.isDrawing || S.draggingId !== null || S.resizingId !== null) { scheduleAutosave(); return; }   // đang khoanh/dời nét → chờ xong rồi mới lưu
     saveToCloud();
-  }, 2000);
+  }, 3000);
 }
 
 async function saveToCloud() {
@@ -1636,7 +1636,7 @@ async function saveToCloud() {
       if (!penDataURL && st.penSnap) {
         const tc = document.createElement('canvas');
         tc.width = st.penSnap.width; tc.height = st.penSnap.height;
-        tc.getContext('2d').putImageData(st.penSnap, 0, 0);
+        { const g = tc.getContext('2d'); if (st.penSnap instanceof ImageData) g.putImageData(st.penSnap, 0, 0); else g.drawImage(st.penSnap, 0, 0); }
         penDataURL = tc.toDataURL('image/png');
       }
       pageStates[n] = { penDataURL, shapes: st.shapes || [], nextId: st.nextId || 1, by: CLIENT_ID, ts: Date.now() };
@@ -1941,7 +1941,7 @@ async function restorePageDrawing(n) {
         drawCtx.drawImage(img, 0, 0, drawCanvas.width, drawCanvas.height);
         // Lưu lại penSnap
         try {
-          S.pageStates[n].penSnap = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+          S.pageStates[n].penSnap = snapCanvas();
         } catch(e) {}
         res();
       };
@@ -1952,12 +1952,12 @@ async function restorePageDrawing(n) {
       img.src = st.penDataURL;
     });
   } else if (st.penSnap && st.penSnap.width === drawCanvas.width && st.penSnap.height === drawCanvas.height) {
-    try { drawCtx.putImageData(st.penSnap, 0, 0); } catch(e) {}
+    try { snapPut(st.penSnap); } catch(e) {}
   } else {
     // Không có nét vẽ - clear canvas
     drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
     if (!S.pageStates[n]) S.pageStates[n] = {};
-    S.pageStates[n].penSnap = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+    S.pageStates[n].penSnap = snapCanvas();
   }
 
   shapeDirty = true;
@@ -2151,7 +2151,7 @@ async function _restoreQuick(n){
       i.onerror=r;i.src=st.penDataURL;
     });
   } else if(st.penSnap){
-    try{drawCtx.putImageData(st.penSnap,0,0);}catch(e){}
+    try{snapPut(st.penSnap);}catch(e){}
   }
   S.shapes=JSON.parse(JSON.stringify(st.shapes||[]));S.nextId=st.nextId||1;S.strokes=(st.strokes||[]).slice();shapeDirty=true;_renderShapes();
 }
@@ -2515,7 +2515,7 @@ function updatePageNav(){
 ══════════════════════════════════════════════════ */
 function savePageState(n){
   commitLasso();   // đặt vùng đang dời xuống trước khi chụp nét vẽ
-  const penSnap=drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height);
+  const penSnap=snapCanvas();
   // FIX: dùng PNG để giữ transparency (nét vẽ có viền trong suốt)
   const st={penSnap,penDataURL:null,shapes:JSON.parse(JSON.stringify(S.shapes)),nextId:S.nextId,strokes:S.strokes.slice()};
   S.pageStates[n]=st;
@@ -2529,7 +2529,7 @@ function savePageState(n){
 }
 
 function initPageState(n){
-  if(!S.pageStates[n])S.pageStates[n]={penSnap:drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height),penDataURL:null,shapes:[],nextId:1};
+  if(!S.pageStates[n])S.pageStates[n]={penSnap:snapCanvas(),penDataURL:null,shapes:[],nextId:1};
   S.shapes=JSON.parse(JSON.stringify(S.pageStates[n].shapes));S.nextId=S.pageStates[n].nextId;S.strokes=(S.pageStates[n].strokes||[]).slice();
   S.history=[];S.histIdx=-1;saveHistory();
 }
@@ -3215,7 +3215,7 @@ TP.on=true;   // luôn bật, không cần nút
 function tpDown(cx,cy,src){if(TP.down)return;TP.down=true;TP.src=src||'mouse';const p=toCanvas(cx,cy);onDown(p.x,p.y,cx,cy);hitCanvas.classList.add('tp-down');}
 function tpUp(){clearTimeout(TP.t);TP.t=null;if(!TP.down)return;TP.down=false;TP.src='';onUp();hitCanvas.classList.remove('tp-down');}
 /* đổi công cụ giữa chừng thì nhấc bút trước */
-(function(){const _st=setTool;setTool=function(){tpUp();const r=_st.apply(this,arguments);longSyncTouch();return r;};
+(function(){const _st=setTool;setTool=function(){flushPen();tpUp();const r=_st.apply(this,arguments);longSyncTouch();return r;};
   const _tp=togglePan;togglePan=function(){const r=_tp.apply(this,arguments);longSyncTouch();return r;};})();
 hitCanvas.addEventListener('mousedown',e=>{
   if(e.button!==0)return;e.preventDefault();tpBlurFocus();
@@ -3389,6 +3389,30 @@ function getTouchMid(ts){return{x:(ts[0].clientX+ts[1].clientX)/2,y:(ts[0].clien
 
 let _penBuf=[];
 const PEN_BUF_SIZE=3;
+/* ── Nét bút: gom các đoạn vừa vẽ, mỗi khung hình chỉ stroke 1 lần (touch bắn nhiều sự kiện hơn số khung hình) ── */
+let _penQ=[],_penRaf=0;
+function flushPen(){
+  if(_penRaf){cancelAnimationFrame(_penRaf);_penRaf=0;}
+  if(!_penQ.length)return;
+  applyPenStyle();
+  drawCtx.beginPath();
+  for(let i=0;i<_penQ.length;i+=4){drawCtx.moveTo(_penQ[i],_penQ[i+1]);drawCtx.lineTo(_penQ[i+2],_penQ[i+3]);}
+  drawCtx.stroke();
+  _penQ.length=0;
+}
+/* ── Chụp lớp bút bằng cách sao chép canvas (GPU/memcpy), thay getImageData (đọc ngược hàng trăm MB, đứng hình) ── */
+function snapCanvas(){
+  flushPen();
+  const c=document.createElement('canvas');c.width=drawCanvas.width;c.height=drawCanvas.height;
+  c.getContext('2d').drawImage(drawCanvas,0,0);return c;
+}
+function snapPut(sn){
+  if(!sn)return;
+  drawCtx.globalCompositeOperation='source-over';
+  drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height);
+  if(typeof ImageData!=='undefined'&&sn instanceof ImageData)drawCtx.putImageData(sn,0,0);else drawCtx.drawImage(sn,0,0);
+}
+function snapFree(sn){try{if(sn&&sn instanceof HTMLCanvasElement){sn.width=0;sn.height=0;}}catch(e){}}
 
 function onDown(x,y,sx,sy){
   S.lastX=x;S.lastY=y;_penBuf=[];
@@ -3439,8 +3463,7 @@ function onMove(x,y,sx,sy){
   let avgX=0,avgY=0;
   for(const p of _penBuf){avgX+=p.x;avgY+=p.y;}
   avgX/=_penBuf.length;avgY/=_penBuf.length;
-  applyPenStyle();
-  drawCtx.beginPath();drawCtx.moveTo(S.lastX,S.lastY);drawCtx.lineTo(avgX,avgY);drawCtx.stroke();
+  _penQ.push(S.lastX,S.lastY,avgX,avgY);if(!_penRaf)_penRaf=requestAnimationFrame(flushPen);
   if(S.curStroke)S.curStroke.pts.push({x:avgX,y:avgY});
   S.lastX=avgX;S.lastY=avgY;
 }
@@ -3454,6 +3477,7 @@ function onUp(){
   }
   if(S.tool==='lasso'){lassoUp();return;}
   if(!S.isDrawing)return;
+  flushPen();
   S.isDrawing=false;_penBuf=[];
   drawCtx.globalCompositeOperation='source-over';
   const isMathShape=['line','rect','triangle','rightTri','arrow','grid'].includes(S.tool);
@@ -3478,14 +3502,16 @@ function applyPenStyle(){
    HISTORY
 ══════════════════════════════════════════════════ */
 function saveHistory(){
+  S.history.slice(S.histIdx+1).forEach(h=>snapFree(h.penSnap));     // bước redo bị bỏ → giải phóng bộ nhớ ngay
   S.history=S.history.slice(0,S.histIdx+1);
-  S.history.push({penSnap:drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height),shapes:JSON.parse(JSON.stringify(S.shapes)),strokes:S.strokes.slice()});
-  if(S.history.length>(S.long?(S.canvasW*S.canvasH>12e6?4:8):30))S.history.shift();else S.histIdx=S.history.length-1;   // nền rất dài → ít bước undo hơn để đỡ tốn RAM
+  S.history.push({penSnap:snapCanvas(),shapes:JSON.parse(JSON.stringify(S.shapes)),strokes:S.strokes.slice()});
+  const _lim=Math.max(3,Math.min(30,Math.floor(4e8/Math.max(1,S.canvasW*S.canvasH*4))));   // giới hạn theo dung lượng ảnh chứ không theo số bước
+  if(S.history.length>_lim){const o=S.history.shift();snapFree(o&&o.penSnap);}else S.histIdx=S.history.length-1;   // nền rất dài → ít bước undo hơn để đỡ tốn RAM
   updateHistoryBtns();
 }
 function undo(){commitLasso();if(S.histIdx<=0){showToast('⚠️ Không còn undo');return;}S.histIdx--;restoreHistory(S.history[S.histIdx]);scheduleAutosave();}
 function redo(){commitLasso();if(S.histIdx>=S.history.length-1){showToast('⚠️ Không còn redo');return;}S.histIdx++;restoreHistory(S.history[S.histIdx]);scheduleAutosave();}
-function restoreHistory(h){drawCtx.putImageData(h.penSnap,0,0);S.shapes=JSON.parse(JSON.stringify(h.shapes));S.strokes=(h.strokes||[]).slice();S.selectedId=null;shapeDirty=true;requestRender();updateHistoryBtns();updateSelectionUI();}
+function restoreHistory(h){snapPut(h.penSnap);S.shapes=JSON.parse(JSON.stringify(h.shapes));S.strokes=(h.strokes||[]).slice();S.selectedId=null;shapeDirty=true;requestRender();updateHistoryBtns();updateSelectionUI();}
 function updateHistoryBtns(){document.getElementById('btn-undo').style.opacity=S.histIdx>0?'1':'0.35';document.getElementById('btn-redo').style.opacity=S.histIdx<S.history.length-1?'1':'0.35';}
 
 /* ══════════════════════════════════════════════════
