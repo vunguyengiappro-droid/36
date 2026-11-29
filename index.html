@@ -3835,7 +3835,7 @@ testConnection().then(async ok=>{
 function blankLoadImg(u){return new Promise((ok,no)=>{const i=new Image();if(!u.startsWith('data:'))i.crossOrigin='anonymous';
   i.onload=()=>ok(i);i.onerror=()=>no(new Error('Không đọc được ảnh nền'));i.src=u;});}
 let _blankBusy=false;
-const BL={on:false,y:null,mult:1,prevTool:'pen',page:0,scale:0,timer:null,ptr:new Map(),bad:false};
+const BL={on:false,y:null,mult:1,ruled:true,prevTool:'pen',page:0,scale:0,timer:null,ptr:new Map(),bad:false};
 
 (function(){const st=document.createElement('style');st.textContent=`
 #blankBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--toolbar-h) + 8px);z-index:450;display:none;
@@ -3858,6 +3858,7 @@ bar.innerHTML=`<div class="bb-msg" id="bbMsg"></div><div class="bb-row">
 <button data-a="up" title="Dời vạch lên">▲</button><button data-a="dn" title="Dời vạch xuống">▼</button>
 <span class="bb-seg"><span class="bb-lbl">màn:</span><button data-m="0.5">½</button><button data-m="1" class="on">1</button><button data-m="2">2</button></span>
 <button class="go" id="bbGo" data-a="go">➕ Chèn ở đây</button>
+<button data-a="rule" id="bbRule" class="on" title="Kẻ dòng như giấy vở trong phần trống">📝 Kẻ dòng</button>
 <button data-a="end">⬇ Cuối trang</button><button data-a="x">✕</button></div>`;
 document.body.appendChild(bar);
 bar.addEventListener('click',e=>{
@@ -3867,6 +3868,7 @@ bar.addEventListener('click',e=>{
   if(a==='x')blClose();
   else if(a==='go')blInsert(false);
   else if(a==='end')blInsert(true);
+  else if(a==='rule'){BL.ruled=!BL.ruled;blBar();}
   else if((a==='up'||a==='dn')&&BL.y!=null){const st=Math.max(1,Math.round(4/(S.scale||1)));blSet(BL.y+(a==='dn'?st:-st));}
 });
 /* chạm 1 lần (không kéo / không pinch) lên đề = chọn vị trí chèn; kéo & zoom vẫn hoạt động như bình thường */
@@ -3887,6 +3889,7 @@ function blBar(){
   const m=document.getElementById('bbMsg'),go=document.getElementById('bbGo');
   m.textContent=BL.y==null?'👆 Chạm vào đề, ngay dưới dòng chữ cuối, để chọn chỗ chèn':'✅ Đã chọn vị trí • chỉnh ▲▼ nếu cần rồi bấm Chèn';
   go.disabled=BL.y==null;
+  document.getElementById('bbRule').classList.toggle('on',BL.ruled);
   document.querySelectorAll('#blankBar [data-m]').forEach(b=>b.classList.toggle('on',parseFloat(b.dataset.m)===BL.mult));
 }
 function blMarker(){
@@ -3945,7 +3948,10 @@ async function blInsert(atEnd){
   let Y=atEnd?H0:BL.y;
   if(Y==null){showToast('👆 Chạm vào đề để chọn chỗ chèn trước');return;}
   Y=Math.max(1,Math.min(H0,Math.round(Y)));
-  const extra=Math.max(200,Math.round(Math.max(400,W*ah/aw)*BL.mult)),H1=H0+extra;
+  const sp=Math.max(12,W*28/952);                // khoảng cách dòng theo tỉ lệ giấy kẻ mẫu A4
+  let extra=Math.max(200,Math.round(Math.max(400,W*ah/aw)*BL.mult));
+  if(BL.ruled)extra=Math.round(Math.max(6,Math.round(extra/sp))*sp);   // làm tròn theo số dòng
+  const H1=H0+extra;
   if(H1>LONG.MAXH||W*H1>LONG.MAXPX*1.15){showToast('⚠️ Trang đã quá dài, không thêm được nữa');return;}
   _blankBusy=true;showLoading('Đang thêm chỗ viết...');
   try{
@@ -3958,6 +3964,13 @@ async function blInsert(atEnd){
     bgCtx.fillStyle='#fff';bgCtx.fillRect(0,0,W,H1);
     if(Y>0)bgCtx.drawImage(bgImg,0,0,iw,Y*k,0,0,W,Y);
     if(Y<H0)bgCtx.drawImage(bgImg,0,Y*k,iw,(H0-Y)*k,0,Y+extra,W,H0-Y);
+    if(BL.ruled){                                 // kẻ dòng full phần trống (lề trái/phải như giấy mẫu)
+      const x0=W*54/952,x1=W-W*57/952;
+      bgCtx.strokeStyle='#6b6b6b';bgCtx.lineWidth=Math.max(1,W/900);bgCtx.lineCap='butt';
+      bgCtx.beginPath();
+      for(let yy=Y+sp;yy<Y+extra-sp*0.4;yy+=sp){const ly=Math.round(yy)+0.5;bgCtx.moveTo(x0,ly);bgCtx.lineTo(x1,ly);}
+      bgCtx.stroke();
+    }
     /* nét vẽ (lớp bút): cắt và dời giống hệt nền */
     drawCtx.clearRect(0,0,W,H1);
     if(Y>0)drawCtx.drawImage(pen,0,0,W,Y,0,0,W,Y);
