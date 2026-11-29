@@ -2696,8 +2696,7 @@ hitCanvas.addEventListener('mousemove',e=>{
   e.preventDefault();TP.cx=e.clientX;TP.cy=e.clientY;
   if(rightPan||rightDrag)return;
   if(TP.on){
-    if(TP.down&&TP.src==='mouse'&&!(e.buttons&1)){tpUp();return;}   // lỡ mất mouseup → tự dừng
-    if(!TP.down&&(e.buttons&1))tpDown(e.clientX,e.clientY,'mouse'); // đang giữ nút mà chưa bắt đầu → bắt đầu vẽ
+    if(!TP.down&&(e.buttons&1))tpDown(e.clientX,e.clientY,'mouse'); // đang giữ nút mà chưa bắt đầu → vẽ ngay, không cần ấn lại
   }
   const p=toCanvas(e.clientX,e.clientY);onMove(p.x,p.y,e.clientX,e.clientY);
 });
