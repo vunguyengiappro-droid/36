@@ -608,7 +608,6 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
       <button class="tb-btn active" id="btn-pen" onclick="setTool('pen')">✏️<span class="lbl">BÚT</span></button>
       <button class="tb-btn" id="btn-circle" onclick="setTool('circle')">⭕<span class="lbl">TRÒN</span></button>
       <button class="tb-btn" id="btn-eraser" onclick="setTool('eraser')">🧹<span class="lbl">TẨY</span></button>
-      <button class="tb-btn" id="btn-tpad" onclick="toggleTouchpad()" title="Vẽ bằng touchpad: chạm 2 lần rồi di ngón để vẽ, nhấc ngón = dừng. Giữ Space/Shift cũng vẽ được. Vuốt 2 ngón = kéo trang, chụm = zoom">💻<span class="lbl">TOUCHPAD</span></button>
     </div>
     <div class="tb-sep"></div>
     <div class="tb-group">
@@ -2694,27 +2693,17 @@ function _renderShapes(){
 const TP={on:false,down:false,src:'',cx:0,cy:0,t:null,keyHeld:false,lastWheel:0,lastWheelEvt:0,wheelKind:'mouse',downT:0,lastTapUp:0};
 const TP_DTAP_GAP=350,TP_QUICK=220,TP_IDLE=250;   // ms: 2 lần chạm cách nhau, độ dài 1 lần 'chạm', thời gian đứng yên = đã nhấc ngón
 
-try{TP.on=localStorage.getItem('examdraw_touchpad')==='1';}catch(_){}
+TP.on=true;   // luôn bật, không cần nút
 function tpDown(cx,cy,src){if(TP.down)return;TP.down=true;TP.src=src||'mouse';const p=toCanvas(cx,cy);onDown(p.x,p.y,cx,cy);hitCanvas.classList.add('tp-down');}
 function tpUp(){clearTimeout(TP.t);TP.t=null;if(!TP.down)return;TP.down=false;TP.src='';onUp();hitCanvas.classList.remove('tp-down');}
-function updateTouchpadBtn(){const b=document.getElementById('btn-tpad');if(b)b.classList.toggle('active',TP.on);}
-function toggleTouchpad(){
-  TP.on=!TP.on;tpUp();
-  try{localStorage.setItem('examdraw_touchpad',TP.on?'1':'0');}catch(_){}
-  updateTouchpadBtn();
-  if(TP.on){showHint('move','💻 Touchpad: chạm 2 lần rồi di ngón để vẽ • nhấc ngón = dừng • vuốt 2 ngón = kéo trang • chụm = zoom (giữ Space/Shift cũng vẽ được)');setTimeout(hideHint,4500);}
-  else{showHint('move','🖱 Đã tắt chế độ touchpad: giữ chuột để vẽ');setTimeout(hideHint,2500);}
-}
 /* đổi công cụ giữa chừng thì nhấc bút trước */
 (function(){const _st=setTool;setTool=function(){tpUp();return _st.apply(this,arguments);};})();
-updateTouchpadBtn();
-
 hitCanvas.addEventListener('mousedown',e=>{
   if(e.button!==0)return;e.preventDefault();
   if(TP.on){
     const now=performance.now(),dbl=now-TP.lastTapUp<TP_DTAP_GAP;   // chạm 2 lần liên tiếp = bắt đầu vẽ
     TP.downT=now;clearTimeout(TP.t);
-    tpDown(e.clientX,e.clientY,dbl?'dtap':'mouse');return;
+    tpDown(e.clientX,e.clientY,(dbl&&['pen','eraser','circle','line','rect','triangle','rightTri','arrow','grid'].includes(S.tool))?'dtap':'mouse');return;
   }
   const p=toCanvas(e.clientX,e.clientY);onDown(p.x,p.y,e.clientX,e.clientY);
 });
