@@ -3809,14 +3809,13 @@ function prSelect(o,el){
   d.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();prDelete(o);});
   el.append(h,d);}
 function prDelete(o){const pg=S.pages[S.currentPage-1];pg.objs.splice(pg.objs.indexOf(o),1);PE.dirty=true;prShow();}
-/* chuột phải: gần mép khối = DỜI, bên trong khối chữ = BÔI ĐEN, góc dưới phải = to/nhỏ */
-function prZone(o,p){if(o.k!=='t')return 'mv';const b=Math.max(6,Math.min(14/S.scale,Math.min(o.w,o.h)/3));
-  return(p.x-o.x<b||o.x+o.w-p.x<b||p.y-o.y<b||o.y+o.h-p.y<b)?'mv':'sel';}
+/* chuột phải: BÊN TRONG khối chữ = bôi đen · vành ngoài sát mép khối = dời · góc dưới phải = to/nhỏ · hình = dời */
+function prZone(o){return o.k==='t'?'sel':'mv';}
 function prStartDrag(o,el,mode,cx,cy,right){const p=toCanvas(cx,cy);
   PE.drag={mode,o,el,right,moved:false,cx,cy,px:p.x,py:p.y,x:o.x,y:o.y,w:o.w,h:o.h,fs:o.fs};}
 function prDown(e,o,el,mode){if(e.button!==0&&e.button!==2)return;e.stopPropagation();e.preventDefault();hideCtxMenu&&hideCtxMenu();
   if(PE.sel!==o)prSelect(o,el);
-  if(o.k==='t'&&mode==='mv'&&(PE.split||(e.button===2&&prZone(o,toCanvas(e.clientX,e.clientY))==='sel'))){prClearHL();const a=prWordAt(o,toCanvas(e.clientX,e.clientY));PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);return;}
+  if(o.k==='t'&&mode==='mv'&&(PE.split||(e.button===2&&prZone(o)==='sel'))){prClearHL();const a=prWordAt(o,toCanvas(e.clientX,e.clientY));PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);return;}
   prStartDrag(o,el,mode,e.clientX,e.clientY,e.button===2);}
 function prMove(e){const d=PE.drag;if(!d)return;e.preventDefault();const p=toCanvas(e.clientX,e.clientY),o=d.o;
   if(d.mode==='sel'){d.b=prWordAt(o,p);prHL(d.el,o,d.a,d.b);return;}
@@ -3866,15 +3865,23 @@ let PM=null;
 canvasArea.addEventListener('mousedown',e=>{
   if(e.button!==2||!PR.on||e.target.closest('#prMenu'))return;
   PM={x:e.clientX,y:e.clientY,skip:!!e.target.closest('.prObj')};
-  if(PE.on||PM.skip)return;
-  const p=toCanvas(e.clientX,e.clientY);if(findRightTarget(p)){PM.skip=true;return;}
-  const pg=S.pages[S.currentPage-1];if(!pg||!pg.objs)return;const z=Math.max(14,22/S.scale);
-  for(let i=pg.objs.length-1;i>=0;i--){const o=pg.objs[i];
-    const corner=Math.abs(p.x-(o.x+o.w))<=z&&Math.abs(p.y-(o.y+o.h))<=z,inside=p.x>=o.x&&p.x<=o.x+o.w&&p.y>=o.y&&p.y<=o.y+o.h;
-    if(!corner&&!inside)continue;
-    e.preventDefault();e.stopPropagation();PM.skip=true;prEditOn(true);PE.auto=true;
-    const el=prElOf(o),zz=corner?'rs':prZone(o,p);prSelect(o,el);
-    if(zz==='sel'){const a=prWordAt(o,p);PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);}else prStartDrag(o,el,zz,e.clientX,e.clientY,true);return;}
+  if(PM.skip)return;                                   // đang ở chế độ DỜI ĐỀ: chính khối sẽ tự xử lý
+  const p=toCanvas(e.clientX,e.clientY);
+  if(!PE.on){try{if(findRightTarget(p)){PM.skip=true;return;}}catch(_){}}   // nét vẽ của bạn vẫn được ưu tiên
+  const pg=S.pages[S.currentPage-1];if(!pg||!pg.objs)return;const z=Math.max(14,22/S.scale),m=Math.max(10,16/S.scale);
+  let hit=null;                                       // ưu tiên: góc đổi cỡ > bên trong khối > vành dời
+  for(const lvl of ['corner','inside','ring']){
+    for(let i=pg.objs.length-1;i>=0&&!hit;i--){const o=pg.objs[i];
+      const ok=lvl==='corner'?(Math.abs(p.x-(o.x+o.w))<=z&&Math.abs(p.y-(o.y+o.h))<=z)
+        :lvl==='inside'?(p.x>=o.x&&p.x<=o.x+o.w&&p.y>=o.y&&p.y<=o.y+o.h)
+        :(p.x>=o.x-m&&p.x<=o.x+o.w+m&&p.y>=o.y-m&&p.y<=o.y+o.h+m);
+      if(ok)hit={o,lvl};}
+    if(hit)break;}
+  if(!hit)return;
+  const o=hit.o;e.preventDefault();e.stopPropagation();PM.skip=true;
+  if(!PE.on){prEditOn(true);PE.auto=true;}
+  const el=prElOf(o),zz=hit.lvl==='corner'?'rs':(hit.lvl==='inside'?prZone(o):'mv');prSelect(o,el);
+  if(zz==='sel'){const a=prWordAt(o,p);PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);}else prStartDrag(o,el,zz,e.clientX,e.clientY,true);
 },true);
 window.addEventListener('mouseup',e=>{if(e.button!==2||!PM)return;const m=PM;PM=null;
   if(m.skip||!PR.on||Math.hypot(e.clientX-m.x,e.clientY-m.y)>5)return;prPageMenu(e.clientX,e.clientY);});
