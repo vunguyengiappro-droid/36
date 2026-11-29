@@ -3789,7 +3789,7 @@ function prLayerEl(){if(PE.layer)return PE.layer;const d=document.createElement(
   d.addEventListener('mousedown',e=>{if(e.button===0||(e.button===2&&e.target!==d))e.stopPropagation();});
   d.addEventListener('touchstart',e=>{if(e.touches.length===1)e.stopPropagation();},{passive:false});
   ['touchmove','touchend','touchcancel'].forEach(ev=>d.addEventListener(ev,e=>{if(PE.drag||e.touches.length<2){e.stopPropagation();if(PE.drag&&e.cancelable)e.preventDefault();}},{passive:false}));
-  d.addEventListener('pointerdown',e=>{if(e.target===d&&e.button===0){prSelect(null);prClearHL();}});
+  d.addEventListener('pointerdown',e=>{if(e.target===d&&e.button===0){prSelect(null);prClearHL();if(PE.auto){PE.auto=false;prEditOff();}}});
   document.addEventListener('pointermove',prMove);document.addEventListener('pointerup',prUp);document.addEventListener('pointercancel',prUp);
   return d;}
 function prPlace(el,o){el.style.left=o.x+'px';el.style.top=o.y+'px';el.style.width=o.w+'px';el.style.height=o.h+'px';}
@@ -3815,16 +3815,17 @@ function prStartDrag(o,el,mode,cx,cy,right){const p=toCanvas(cx,cy);
   PE.drag={mode,o,el,right,moved:false,cx,cy,px:p.x,py:p.y,x:o.x,y:o.y,w:o.w,h:o.h,fs:o.fs};}
 function prDown(e,o,el,mode){if(e.button!==0&&e.button!==2)return;e.stopPropagation();e.preventDefault();hideCtxMenu&&hideCtxMenu();
   if(PE.sel!==o)prSelect(o,el);
-  if(o.k==='t'&&mode==='mv'&&(PE.split||(e.button===2&&prZone(o)==='sel'))){prClearHL();const a=prWordAt(o,toCanvas(e.clientX,e.clientY));PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);return;}
+  if(o.k==='t'&&mode==='mv'&&(PE.split||(e.button===2&&prZone(o)==='sel'))){prClearHL();const a=prWordAt(o,toCanvas(e.clientX,e.clientY));PE.drag={mode:'sel',o,el,a,b:a,right:e.button===2,moved:false,cx:e.clientX,cy:e.clientY};prHL(el,o,a,a);return;}
   prStartDrag(o,el,mode,e.clientX,e.clientY,e.button===2);}
 function prMove(e){const d=PE.drag;if(!d)return;e.preventDefault();const p=toCanvas(e.clientX,e.clientY),o=d.o;
-  if(d.mode==='sel'){d.b=prWordAt(o,p);prHL(d.el,o,d.a,d.b);return;}
+  if(d.mode==='sel'){if(!d.moved&&Math.abs(e.clientX-d.cx)+Math.abs(e.clientY-d.cy)>=5)d.moved=true;d.b=prWordAt(o,p);prHL(d.el,o,d.a,d.b);return;}
   if(!d.moved){if(Math.abs(e.clientX-d.cx)+Math.abs(e.clientY-d.cy)<5)return;d.moved=true;}
   const dx=p.x-d.px,dy=p.y-d.py;
   if(d.mode==='mv'){o.x=d.x+dx;o.y=d.y+dy;const g=(o.y-PX.top)/PX.gap,r=Math.round(g);if(Math.abs(g-r)*PX.gap<7)o.y=PX.top+r*PX.gap;prPlace(d.el,o);}
   else{const s=Math.max(.15,(d.w+dx)/d.w);o.w=d.w*s;if(o.k==='t'){o.fs=d.fs*s;prMeasure(o);}else o.h=d.h*s;prRedraw(d.el,o);}
   PE.dirty=true;}
 function prUp(e){const d=PE.drag;PE.drag=null;if(!d)return;
+  if(d.mode==='sel'&&d.right&&!d.moved){prClearHL();prObjMenu(d.o,e.clientX,e.clientY);return;}
   if(d.mode==='sel'){PE.range={o:d.o,el:d.el,a:Math.min(d.a,d.b),b:Math.max(d.a,d.b)};
     prMenu(e.clientX,e.clientY,[['✂️ Tách ra',prDoSplit],['✕ Bỏ chọn',()=>{prClearHL();if(PE.auto){PE.auto=false;prEditOff();}}]]);return;}
   if(d.right&&!d.moved){PE.auto=false;prObjMenu(d.o,e.clientX,e.clientY);return;}
@@ -3846,7 +3847,7 @@ function prDoSplit(){const R=PE.range;if(!R)return;const o=R.o,pg=S.pages[S.curr
   const p=prMeasure({k:'t',x:0,y:0,w:Math.min(o.w,sum+4),fs:o.fs,text:prJoin(sel)});
   p.x=Math.max(2,Math.min(o.x+PX.gap,PP.W-p.w-4));p.y=Math.max(2,Math.min(o.y+(r+1)*o.lh,PP.H-p.h-6));
   pg.objs.push(p);PE.dirty=true;setSplit(false);prShow();prSelect(p,prElOf(p));
-  showToast('✂️ Đã tách phần bôi đen thành khối riêng — giữ chuột phải ở MÉP khối rồi kéo đi chỗ khác');if(PE.auto){PE.auto=false;prEditOff();}}
+  showToast('✂️ Đã tách — kéo khối vừa tách (chuột trái) đi chỗ khác · bấm ra ngoài hoặc Esc khi xong');}
 function setSplit(on){PE.split=on;if(PE.layer)PE.layer.classList.toggle('split',on);const b=document.getElementById('prSplitBtn');if(b)b.classList.toggle('on',on);if(!on)prClearHL();}
 function prSplitToggle(){if(!PR.on){showToast('Hãy bật ĐỀ IN trước');return;}if(!PE.on)prEditOn(true);setSplit(!PE.split);
   if(PE.split)showToast('✂️ Vuốt lên chữ để bôi đen → nhả tay → bấm “Tách ra”');}
@@ -3857,7 +3858,8 @@ function prMenu(x,y,items){prMenuHide();const m=document.createElement('div');m.
   items.forEach(([t,f])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{prMenuHide();f();};m.appendChild(b);});
   document.body.appendChild(m);m.style.left=Math.max(4,Math.min(x+4,innerWidth-m.offsetWidth-8))+'px';m.style.top=Math.max(4,Math.min(y+4,innerHeight-m.offsetHeight-8))+'px';}
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#prMenu'))prMenuHide();},true);
-function prObjMenu(o,x,y){prMenu(x,y,[o.k==='t'?['🔤 Bôi đen để tách',()=>{if(!PE.on)prEditOn(true);setSplit(true);}]:null,['🗑 Xóa khối này',()=>{if(!PE.on)prEditOn(true);prDelete(o);}]].filter(Boolean));}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&PE.on&&PE.auto&&!PE.drag){prClearHL();PE.auto=false;prEditOff();}});
+function prObjMenu(o,x,y){prMenu(x,y,[o.k==='t'?['🔤 Bôi đen để tách',()=>{if(!PE.on)prEditOn(true);setSplit(true);showToast('✂️ Kéo chuột qua chữ để bôi đen → nhả tay → bấm “Tách ra”');}]:null,['🗑 Xóa khối này',()=>{if(!PE.on)prEditOn(true);prDelete(o);if(PE.auto){PE.auto=false;prEditOff();}}]].filter(Boolean));}
 const prPageMenu=(x,y)=>prMenu(x,y,[['➕ Thêm trang sau trang này',()=>prAddPage(S.currentPage)],['➕ Thêm trang ở cuối',()=>prAddPage(S.pages.length)]]);
 
 /* chuột phải: bắt ở pha capture để dời/đổi cỡ khối đề ngay cả khi chưa bật DỜI ĐỀ (nét vẽ của bạn vẫn ưu tiên) */
@@ -3878,10 +3880,10 @@ canvasArea.addEventListener('mousedown',e=>{
       if(ok)hit={o,lvl};}
     if(hit)break;}
   if(!hit)return;
-  const o=hit.o;e.preventDefault();e.stopPropagation();PM.skip=true;
+  const o=hit.o;e.preventDefault();e.stopImmediatePropagation();PM.skip=true;
   if(!PE.on){prEditOn(true);PE.auto=true;}
   const el=prElOf(o),zz=hit.lvl==='corner'?'rs':(hit.lvl==='inside'?prZone(o):'mv');prSelect(o,el);
-  if(zz==='sel'){const a=prWordAt(o,p);PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);}else prStartDrag(o,el,zz,e.clientX,e.clientY,true);
+  if(zz==='sel'){const a=prWordAt(o,p);PE.drag={mode:'sel',o,el,a,b:a,right:true,moved:false,cx:e.clientX,cy:e.clientY};prHL(el,o,a,a);}else prStartDrag(o,el,zz,e.clientX,e.clientY,true);
 },true);
 window.addEventListener('mouseup',e=>{if(e.button!==2||!PM)return;const m=PM;PM=null;
   if(m.skip||!PR.on||Math.hypot(e.clientX-m.x,e.clientY-m.y)>5)return;prPageMenu(e.clientX,e.clientY);});
