@@ -3884,7 +3884,7 @@ canvasArea.addEventListener('mousedown',e=>{
   if(PM.skip)return;                                   // đang ở chế độ DỜI ĐỀ: chính khối sẽ tự xử lý
   const p=toCanvas(e.clientX,e.clientY);
   if(!PE.on){try{if(findRightTarget(p)){PM.skip=true;return;}}catch(_){}}   // nét vẽ của bạn vẫn được ưu tiên
-  const pg=S.pages[S.currentPage-1];if(!pg||!pg.objs)return;const z=Math.max(14,22/S.scale),m=Math.max(10,16/S.scale);
+  const pg=S.pages[S.currentPage-1];if(!pg)return;if(!pg.objs){if(PR.on)prEnsureObjs(pg).catch(()=>{});return;}const z=Math.max(14,22/S.scale),m=Math.max(10,16/S.scale);
   let hit=null;                                       // ưu tiên: góc đổi cỡ > bên trong khối > vành dời
   for(const lvl of ['corner','inside','ring']){
     for(let i=pg.objs.length-1;i>=0&&!hit;i--){const o=pg.objs[i];
@@ -3902,7 +3902,8 @@ canvasArea.addEventListener('mousedown',e=>{
 window.addEventListener('mouseup',e=>{if(e.button!==2||!PM)return;const m=PM;PM=null;
   if(m.skip||!PR.on||Math.hypot(e.clientX-m.x,e.clientY-m.y)>5)return;prPageMenu(e.clientX,e.clientY);});
 
-function prEditOn(quiet){const pg=S.pages[S.currentPage-1];if(!pg||!pg.objs){showToast('Hãy bật ĐỀ IN trước');return;}
+function prEditOn(quiet){const pg=S.pages[S.currentPage-1];
+  if(pg&&!pg.objs&&PR.on){prEnsureObjs(pg).then(()=>prEditOn(quiet)).catch(()=>showToast('Hãy bật ĐỀ IN trước'));return;}if(!pg||!pg.objs){showToast('Hãy bật ĐỀ IN trước');return;}
   PE.on=true;PE.dirty=false;bgCtx.clearRect(0,0,S.canvasW,S.canvasH);bgCtx.drawImage(paperCanvas(),0,0);prShow();
   document.getElementById('prEditBtn').classList.add('on');
   if(!quiet)showToast('✋ Chạm khối để chọn · kéo để dời · chấm xanh để to/nhỏ · ✕ để xóa');}
@@ -3979,8 +3980,18 @@ function grpSync(){const p=grpEl(),b=document.getElementById('grpBtn');if(!p||!b
   const inp=document.getElementById('prUpInput');if(inp)inp.addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';prAddExam(f);});})();
 
 /* ═══ ÚP THÊM ĐỀ vào trang in hiện tại: đọc chữ → xếp tiếp xuống các dòng kẻ còn trống; hết trang tự sang trang mới ═══ */
+/* Trang nạp lại từ cloud chỉ còn ảnh (không còn danh sách khối) → giữ phần đã có thành 1 khối ảnh, trang trống thì để trống */
+async function prEnsureObjs(pg){
+  if(pg.objs)return;pg.objs=[];if(!pg.imgUrl)return;
+  let u=pg.imgUrl;if(!u.startsWith('data:'))u=await urlToDataURL(u);
+  const img=await prImg(u),c=document.createElement('canvas');c.width=PP.W;c.height=PP.H;
+  const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,PP.W,PP.H);x.drawImage(img,0,0,PP.W,PP.H);
+  const d=x.getImageData(0,0,PP.W,PP.H).data;let last=-1;
+  for(let y=Math.floor(PX.top*.5);y<PP.H;y++){let n=0;for(let xx=0;xx<PP.W;xx++){const i=(y*PP.W+xx)*4;if(d[i]+d[i+1]+d[i+2]<300)n++;}if(n>=2)last=y;}
+  if(last<0)return;const h=Math.min(PP.H,last+6);
+  pg.objs.push({k:'i',cv:c,sx:0,sy:0,sw:PP.W,sh:h,w:PP.W,h,x:0,y:0});}
 function prAppendItems(items,medH){
-  const cur=S.currentPage,pg=S.pages[cur-1];let used=0;pg.objs.forEach(o=>{used=Math.max(used,o.y+o.h);});
+  const cur=S.currentPage,pg=S.pages[cur-1];if(!pg.objs)pg.objs=[];if(!S.pageStates)S.pageStates={};let used=0;pg.objs.forEach(o=>{used=Math.max(used,o.y+o.h);});
   let row=Math.max(0,Math.ceil((used-PX.top+3)/PX.gap));if(row>0)row++;row=Math.min(row,PX.rows);
   const pages=prLayout(items,medH,{pg,row}),extra=pages.slice(1);
   if(extra.length){S.pages.splice(cur,0,...extra);const ns={};
@@ -4005,6 +4016,7 @@ async function prAddExam(files){
   if(PR.busy)return;PR.busy=true;prEditOff();
   try{
     savePageState(S.currentPage);
+    await prEnsureObjs(S.pages[S.currentPage-1]);
     const urls=await prExamImages(files);
     showLoading('Đang tải bộ nhận chữ tiếng Việt...');await prLoadOCR();
     let cur=0;const worker=await Tesseract.createWorker('vie',1,{logger:m=>{if(m.status==='recognizing text')showLoading(`Đang đọc đề úp thêm: ảnh ${cur}/${urls.length} — ${Math.round(m.progress*100)}%`);}});
@@ -4050,14 +4062,15 @@ async function togglePrint(){
 ['loadMultiImages','loadPDFAsImages','resumeSession'].forEach(n=>{const f=window[n];if(!f)return;
   window[n]=function(){prEditOff();PR.on=false;prBtns(false);PR.cache=null;PR.orig=null;const b=document.getElementById('printBtn');if(b)b.classList.remove('on');return f.apply(this,arguments);};});
 
-['changePage','goHome','compositeCurrentPage'].forEach(n=>{const f=window[n];if(!f)return;window[n]=function(){if(PE.on)prEditOff();return f.apply(this,arguments);};});
+['changePage','goHome','compositeCurrentPage'].forEach(n=>{const f=window[n];if(!f)return;window[n]=function(){if(PE.on)prEditOff();const r=f.apply(this,arguments);
+    if(n==='changePage')Promise.resolve(r).then(()=>{const p=S.pages[S.currentPage-1];if(PR.on&&p&&!p.objs)return prEnsureObjs(p);}).catch(()=>{});return r;};});
 
 /* Nhớ phiên đã là đề in: mở lại phiên thì không chuyển lần nữa (tránh bị in trùng 2 lần) */
 function prFlag(v){try{const sid=window._currentSessionId;if(sid)db.ref(`exam_sessions/${sid}/print_mode`).set(v?true:null);}catch(e){}}
 {const f=window.resumeSession;if(f)window.resumeSession=async function(){const r=await f.apply(this,arguments);
   try{const sid=window._currentSessionId;if(sid&&S.pages.length&&(await db.ref(`exam_sessions/${sid}/print_mode`).once('value')).val()){
     PR.on=true;PR.orig=null;PR.cache=null;document.getElementById('printBtn').classList.add('on');
-    prBtns(true);showToast('🖨️ Phiên này đang ở dạng đề in');}}catch(e){}
+    prBtns(true);{const p=S.pages[S.currentPage-1];if(p&&!p.objs)prEnsureObjs(p).catch(()=>{});}showToast('🖨️ Phiên này đang ở dạng đề in');}}catch(e){}
   return r;};}
 
 </script>
