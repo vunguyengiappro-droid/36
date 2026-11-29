@@ -264,6 +264,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 
 #canvas-area{position:fixed;top:0;left:0;right:0;bottom:var(--toolbar-h);
   overflow:hidden;background:#0a0c14;touch-action:none;}
+#canvas-area.long{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#3a4566 transparent}
+#canvas-area.long::before{display:none}
 #canvas-area::before{content:'';position:absolute;inset:0;
   background-image:
     linear-gradient(rgba(0,229,255,.015) 1px,transparent 1px),
@@ -1178,11 +1181,11 @@ async function urlToDataUrl(url) {
 }
 let _catboxWarned = false;
 
-async function cloudSaveBgImage(sessionId, pageNum, imgUrl) {
+async function cloudSaveBgImage(sessionId, pageNum, imgUrl, keepSize) {
   try {
     let data = imgUrl;
     let sizeKB = Math.round(data.length * 0.75 / 1024);
-    if (!data.startsWith('data:image/jpeg') || sizeKB > 900) {
+    if (!keepSize && (!data.startsWith('data:image/jpeg') || sizeKB > 900)) {
       data = await compress(imgUrl, 0.7, 1200);
       sizeKB = Math.round(data.length * 0.75 / 1024);
       if (sizeKB > 900) data = await compress(imgUrl, 0.5, 1200);
@@ -1197,6 +1200,7 @@ async function cloudSaveBgImage(sessionId, pageNum, imgUrl) {
       return true;
     } catch (ce) {
       console.warn('[BG] Catbox lỗi, lưu tạm vào Firebase:', ce);
+      if (keepSize) { showToast('⚠️ Ảnh đề dài chưa lưu được lên cloud (Catbox lỗi) — sẽ thử lại'); return false; }
       if (!_catboxWarned) { _catboxWarned = true; showToast('⚠️ Không đưa được ảnh lên Catbox, lưu tạm vào Firebase'); }
     }
     await withTimeout(db.ref(`exam_bg_images/${sessionId}/p${pageNum}`).set({
@@ -1676,7 +1680,7 @@ const S = {
   draggingId:null, dragOffsetX:0, dragOffsetY:0,
   resizingId:null, resizeHandle:null, resizeStartX:0, resizeStartY:0, resizeOrig:null,
   isPanning:false, panStartX:0, panStartY:0, panStartPX:0, panStartPY:0,
-  scale:1, panX:0, panY:0,
+  scale:1, panX:0, _pv:0, _pend:false, long:false, fitScale:1,
   lastTouchDist:0, lastTouchMid:null, isPinching:false,
   history:[], histIdx:-1,
   strokes:[], curStroke:null,
@@ -1685,6 +1689,10 @@ const S = {
   activeMathShape:null,
 };
 const galleryData = {};
+/* S.panY: chế độ thường = số tự lưu; chế độ CUỘN DÀI = đọc/ghi thẳng scrollTop của #canvas-area (mọi code kéo/zoom cũ tự cuộn được) */
+Object.defineProperty(S,'panY',{enumerable:true,
+  get(){return(S.long&&!S._pend)?-canvasArea.scrollTop:S._pv;},
+  set(v){S._pv=v;if(S.long)S._pend=true;}});
 
 const bgCanvas    = document.getElementById('bg-canvas');
 const drawCanvas  = document.getElementById('draw-canvas');
@@ -2256,8 +2264,8 @@ async function uploadPagesToCloud(){
     for(let i=0;i<total;i++){
       const pg=S.pages[i];
       if(pg.type==='image'&&pg.imgUrl){
-        let ok=await cloudSaveBgImage(sid,i+1,pg.imgUrl);
-        if(!ok)ok=await cloudSaveBgImage(sid,i+1,pg.imgUrl);   // thử lại 1 lần
+        let ok=await cloudSaveBgImage(sid,i+1,pg.imgUrl,pg.long);
+        if(!ok)ok=await cloudSaveBgImage(sid,i+1,pg.imgUrl,pg.long);   // thử lại 1 lần
         if(!ok)failed++;
       }
     }
@@ -2275,23 +2283,13 @@ async function uploadPagesToCloud(){
 /* PDF → chuyển từng trang thành ảnh để lưu cloud được (mở lại ở máy khác không cần upload lại) */
 async function loadPDFAsImages(file){
   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  const ab=await file.arrayBuffer();
-  const pdf=await pdfjsLib.getDocument({data:ab}).promise;
-  const total=Math.min(pdf.numPages,30);
-  if(pdf.numPages>30)showToast('⚠️ PDF dài, chỉ lấy 30 trang đầu');
-  S.mode='images';S.pages=[];S.pageStates={};S.pdfDoc=null;dirtyPages.clear();
-  for(let i=1;i<=total;i++){
-    showLoading(`Đang chuyển PDF thành ảnh ${i}/${total}...`);
-    const page=await pdf.getPage(i);
-    const v1=page.getViewport({scale:1});
-    const vp=page.getViewport({scale:1200/Math.max(v1.width,v1.height)});
-    const c=document.createElement('canvas');
-    c.width=Math.round(vp.width);c.height=Math.round(vp.height);
-    const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);
-    await page.render({canvasContext:cx,viewport:vp}).promise;
-    S.pages.push({type:'image',imgUrl:c.toDataURL('image/jpeg',0.8),imgW:c.width,imgH:c.height});
-  }
-  S.currentPage=1;updatePageNav();await renderImagePage(1);initPageState(1);
+  const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,total=Math.min(pdf.numPages,60);
+  if(pdf.numPages>60)showToast('⚠️ PDF rất dài, chỉ lấy 60 trang đầu');
+  const items=[];
+  for(let i=1;i<=total;i++){showLoading(`Đang đọc PDF ${i}/${total}...`);
+    const page=await pdf.getPage(i),v1=page.getViewport({scale:1});
+    items.push({w:v1.width,h:v1.height,draw:async(cx,y,W,h)=>{cx.translate(0,y);await page.render({canvasContext:cx,viewport:page.getViewport({scale:W/v1.width})}).promise;}});}
+  await applyLongPage(await buildLongPage(items));   // TẤT CẢ trang PDF nối dọc thành 1 nền dài
 }
 
 async function loadAndStartPDF(file){
@@ -2315,15 +2313,39 @@ function refitSoon(){fitToArea();requestAnimationFrame(fitToArea);setTimeout(fit
 /* ══════════════════════════════════════════════════
    MULTI-IMAGE
 ══════════════════════════════════════════════════ */
+/* Giới hạn nền dài: máy tính (RAM đủ) cho nối được nhiều trang hơn; điện thoại / iPad giữ mức an toàn để không bị đứng hình.
+   MAXPX = tổng số điểm ảnh tối đa của 1 lớp canvas (bài có 4 lớp + undo), MAXH = chiều cao tối đa (trình duyệt giới hạn ~32767) */
+const LONG_BIG=!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)&&!(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform))&&(navigator.deviceMemory||8)>=4;
+const LONG={W:1200,MINW:700,MAXPX:LONG_BIG?24e6:10e6,MAXH:LONG_BIG?32000:24000};
+/* items: [{w,h,draw:async(ctx,y,W,h)}] → nối DỌC thành MỘT ảnh duy nhất rộng W, cao = tổng tỉ lệ thật; thay hoàn toàn nền cũ */
+async function buildLongPage(items){
+  const hOf=(it,W)=>Math.max(1,Math.round(it.h*W/it.w)),hAt=(W,n)=>{let t=0;for(let i=0;i<n;i++)t+=hOf(items[i],W);return t;};
+  const over=(W,n)=>{const H=hAt(W,n);return W*H>LONG.MAXPX||H>LONG.MAXH;};
+  let W=LONG.W,n=items.length;
+  if(over(W,n)){const H0=hAt(W,n),f=Math.min(Math.sqrt(LONG.MAXPX/(W*H0)),LONG.MAXH/H0);W=Math.max(LONG.MINW,Math.floor(W*f));
+    while(n>1&&over(W,n))n--;
+    if(over(W,n)){const f2=Math.min(LONG.MAXH/hAt(W,n),Math.sqrt(LONG.MAXPX/(W*hAt(W,n))));W=Math.max(200,Math.floor(W*f2));}}
+  const H=hAt(W,n),c=document.createElement('canvas');c.width=W;c.height=H;
+  const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,W,H);
+  const cuts=[];let y=0;
+  for(let i=0;i<n;i++){const h=hOf(items[i],W);showLoading(`Đang nối trang ${i+1}/${n}...`);
+    cx.save();cx.beginPath();cx.rect(0,y,W,h);cx.clip();await items[i].draw(cx,y,W,h);cx.restore();cuts.push({y,h});y+=h;
+    await new Promise(r=>setTimeout(r,0));}
+  const page={type:'image',imgUrl:c.toDataURL('image/jpeg',0.85),imgW:W,imgH:H,long:true,cuts};
+  c.width=c.height=1;
+  if(n<items.length)showToast(`⚠️ File dài: chỉ nối ${n}/${items.length} trang đầu để máy không bị nặng`);
+  else if(W<LONG.W)showToast(`ℹ️ File dài nên giảm độ nét xuống ${W}px chiều rộng để máy không bị nặng`);
+  return page;}
+async function applyLongPage(page){
+  S.mode='images';S.pages=[page];S.pageStates={};S.pdfDoc=null;dirtyPages.clear();
+  S.currentPage=1;updatePageNav();await renderImagePage(1);initPageState(1);}
+function loadImgEl(url){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('Không đọc được ảnh'));i.src=url;});}
 async function loadMultiImages(files){
-  S.mode='images';S.pages=[];S.pageStates={};S.pdfDoc=null;dirtyPages.clear();
-  for(const f of files){
-    const raw=await fileToDataURL(f);
-    const url=await compress(raw,0.8,1200);   // ≤1200px: giống bản lưu cloud nên nét vẽ luôn khớp
-    const dim=await getImageDimensions(url);
-    S.pages.push({type:'image',imgUrl:url,imgW:dim.w,imgH:dim.h});
-  }
-  S.currentPage=1;updatePageNav();await renderImagePage(1);initPageState(1);
+  const items=[];
+  for(const f of files){showLoading(`Đang đọc ảnh ${items.length+1}/${files.length}...`);
+    const url=await fileToDataURL(f),d=await getImageDimensions(url);
+    items.push({w:d.w,h:d.h,draw:async(cx,y,W,h)=>{const im=await loadImgEl(url);cx.drawImage(im,0,y,W,h);}});}
+  await applyLongPage(await buildLongPage(items));
 }
 function fileToDataURL(f){return new Promise((r,j)=>{const rd=new FileReader();rd.onload=()=>r(rd.result);rd.onerror=j;rd.readAsDataURL(f);});}
 function getImageDimensions(url){return new Promise((r)=>{const i=new Image();i.onload=()=>r({w:i.width,h:i.height});i.onerror=()=>r({w:800,h:600});i.src=url;});}
@@ -2357,6 +2379,7 @@ async function renderImagePage(n){
     const img = new Image();
     img.onload = () => {
       // FIX: setup canvas với kích thước thực của ảnh
+      setLongMode(pg.long===true||(S.pages.length===1&&pg.type==='image'&&!pg.objs));   // 1 trang ảnh (đề tải lên) = cuộn dài; đề in A4 nhiều trang = như cũ
       setupCanvases(img.width, img.height);
       // FIX: clear bgCanvas trước khi vẽ
       bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
@@ -2397,7 +2420,7 @@ async function loadPDF(file){
 }
 async function renderPDFPage(n){
   const pg=S.pages[n-1],page=await S.pdfDoc.getPage(pg.pdfPage),vp=page.getViewport({scale:2.0});
-  setupCanvases(vp.width,vp.height);clearPenCanvas();clearShapeCanvas();
+  setLongMode(false);setupCanvases(vp.width,vp.height);clearPenCanvas();clearShapeCanvas();
   await page.render({canvasContext:bgCtx,viewport:vp}).promise;fitToArea();
 }
 
@@ -2453,27 +2476,46 @@ function setupCanvases(w,h){
   [bgCanvas,drawCanvas,shapeCanvas,hitCanvas].forEach(c=>{c.width=w;c.height=h;});
   wrapper.style.width=w+'px';wrapper.style.height=h+'px';
 }
+function setLongMode(on){
+  canvasArea.scrollTop=0;S._pv=0;S._pend=false;S.panX=0;
+  S.long=!!on;canvasArea.classList.toggle('long',S.long);longSyncTouch();}
+/* bút / hình = chặn cuộn để vẽ mượt · bàn tay = cho phép vuốt dọc để lướt tài liệu */
+function longSyncTouch(){canvasArea.style.touchAction=(S.long&&S.tool==='pan')?'pan-y':'none';}
+function nativeTouchScroll(e){return S.long&&S.tool==='pan'&&e.touches.length<=1&&!S.isPinching;}
 function fitToArea(){
   if(!S.canvasW||!S.canvasH)return;
   const aw=canvasArea.clientWidth,ah=canvasArea.clientHeight;
   if(!aw||!ah)return;   // app đang ẩn → chưa đo được, để lần fit sau xử lý
+  if(S.long){           // khớp CHIỀU RỘNG màn hình, chiều cao giãn theo tỉ lệ thật; giữ nguyên chỗ đang đọc khi xoay / đổi cỡ
+    const ratio=canvasArea.scrollHeight>0?canvasArea.scrollTop/canvasArea.scrollHeight:0;
+    S.fitScale=aw/S.canvasW;S.scale=S.fitScale;S.panX=0;S.panY=-ratio*S.canvasH*S.scale;
+    applyTransform();return;
+  }
   S.scale=Math.min(aw/S.canvasW,ah/S.canvasH);
   S.panX=(aw-S.canvasW*S.scale)/2;S.panY=(ah-S.canvasH*S.scale)/2;
   applyTransform();
 }
 function applyTransform(){
-  wrapper.style.transform=`translate(${S.panX}px,${S.panY}px) scale(${S.scale})`;
+  if(S.long){
+    const aw=canvasArea.clientWidth,sw=S.canvasW*S.scale;
+    S.panX=sw<=aw+0.5?(aw-sw)/2:Math.max(aw-sw,Math.min(0,S.panX));
+    wrapper.style.transform=`translate(${S.panX}px,0px) scale(${S.scale})`;   // chiều dọc do scroll thật lo
+    if(S._pend){canvasArea.scrollTop=-S._pv;S._pend=false;}
+  }else wrapper.style.transform=`translate(${S.panX}px,${S.panY}px) scale(${S.scale})`;
   if(LS.el)lassoPlace();
   document.getElementById('zoom-label').textContent=Math.round(S.scale*100)+'%';
 }
 function zoomStep(dir){
   const aw=canvasArea.clientWidth,ah=canvasArea.clientHeight;
-  const cx=aw/2,cy=ah/2,ns=Math.max(0.1,Math.min(8,S.scale+dir*0.2));
+  const cx=aw/2,cy=ah/2,ns=Math.max(S.long?S.fitScale:0.1,Math.min(8,S.scale+dir*0.2));
   S.panX=cx-(cx-S.panX)*(ns/S.scale);S.panY=cy-(cy-S.panY)*(ns/S.scale);S.scale=ns;applyTransform();
 }
 
 /* Cuộn chuột (hoặc pinch trên touchpad) → phóng to / thu nhỏ quanh vị trí con trỏ */
 canvasArea.addEventListener('wheel',e=>{
+  if(S.long&&!e.ctrlKey){                              // chế độ cuộn dài: lăn chuột / vuốt touchpad = cuộn dọc thật của container
+    if(e.deltaX&&S.scale>S.fitScale+1e-3){e.preventDefault();S.panX-=e.deltaX;applyTransform();}   // đang zoom to: kéo ngang bằng deltaX
+    return;}
   e.preventDefault();                                   // chặn trang bị cuộn / trình duyệt zoom cả trang
   let dx=e.deltaX,dy=e.deltaY;
   if(e.deltaMode===1){dx*=16;dy*=16;}else if(e.deltaMode===2){dx*=canvasArea.clientWidth;dy*=canvasArea.clientHeight;}   // dòng/trang → pixel
@@ -2498,7 +2540,7 @@ canvasArea.addEventListener('wheel',e=>{
     S.panX-=dx;S.panY-=dy;applyTransform();return;      // vuốt 2 ngón = kéo trang (giống cảm ứng điện thoại)
   }
   const k=e.ctrlKey?0.01:0.0015;                        // chụm 2 ngón (pinch = ctrl+wheel) → phóng to / thu nhỏ
-  const ns=Math.max(0.1,Math.min(8,S.scale*Math.exp(-dy*k)));
+  const ns=Math.max(S.long?S.fitScale:0.1,Math.min(8,S.scale*Math.exp(-dy*k)));
   if(ns===S.scale)return;
   const r=canvasArea.getBoundingClientRect();
   const mx=e.clientX-r.left,my=e.clientY-r.top;         // điểm trên canvas dưới con trỏ phải đứng yên
@@ -3212,17 +3254,19 @@ canvasArea.addEventListener('touchend',onTE,{passive:false});
 canvasArea.addEventListener('touchcancel',onTE,{passive:false});
 
 function onTS(e){
+  if(nativeTouchScroll(e))return;                       // bàn tay: để trình duyệt tự vuốt cuộn (có quán tính)
   e.preventDefault();
   if(e.touches.length===1){S.isPinching=false;const t=e.touches[0];const p=toCanvas(t.clientX,t.clientY);onDown(p.x,p.y,t.clientX,t.clientY);}
   else if(e.touches.length===2){onUp();S.isPinching=true;S.lastTouchDist=getTouchDist(e.touches);S.lastTouchMid=getTouchMid(e.touches);}
 }
 function onTM(e){
+  if(nativeTouchScroll(e))return;
   e.preventDefault();
   if(e.touches.length===1&&!S.isPinching){const t=e.touches[0];const p=toCanvas(t.clientX,t.clientY);onMove(p.x,p.y,t.clientX,t.clientY);}
   else if(e.touches.length===2){
     const dist=getTouchDist(e.touches),mid=getTouchMid(e.touches);
     const rect=canvasArea.getBoundingClientRect();
-    const ns=Math.max(0.1,Math.min(8,S.scale*(dist/S.lastTouchDist)));
+    const ns=Math.max(S.long?S.fitScale:0.1,Math.min(8,S.scale*(dist/S.lastTouchDist)));
     const mx=mid.x-rect.left,my=mid.y-rect.top;
     const cx=(mx-S.panX)/S.scale,cy=(my-S.panY)/S.scale;
     S.panX=mx-cx*ns+(mid.x-S.lastTouchMid.x);
@@ -3231,6 +3275,7 @@ function onTM(e){
   }
 }
 function onTE(e){
+  if(nativeTouchScroll(e))return;
   e.preventDefault();
   if(e.touches.length===0){onUp();S.isPinching=false;}
   else if(e.touches.length===1){S.isPinching=false;const t=e.touches[0];const p=toCanvas(t.clientX,t.clientY);onDown(p.x,p.y,t.clientX,t.clientY);}
@@ -3329,7 +3374,7 @@ function applyPenStyle(){
 function saveHistory(){
   S.history=S.history.slice(0,S.histIdx+1);
   S.history.push({penSnap:drawCtx.getImageData(0,0,drawCanvas.width,drawCanvas.height),shapes:JSON.parse(JSON.stringify(S.shapes)),strokes:S.strokes.slice()});
-  if(S.history.length>30)S.history.shift();else S.histIdx=S.history.length-1;
+  if(S.history.length>(S.long?(S.canvasW*S.canvasH>12e6?4:8):30))S.history.shift();else S.histIdx=S.history.length-1;   // nền rất dài → ít bước undo hơn để đỡ tốn RAM
   updateHistoryBtns();
 }
 function undo(){commitLasso();if(S.histIdx<=0){showToast('⚠️ Không còn undo');return;}S.histIdx--;restoreHistory(S.history[S.histIdx]);scheduleAutosave();}
@@ -3941,15 +3986,21 @@ async function prAddPage(after){
   }catch(e){console.error(e);showToast('❌ '+e.message);}finally{PR.busy=false;}
 }
 
+/* đề cuộn dài → cắt lại thành từng trang (theo ranh giới trang gốc; mở lại từ cloud thì cắt theo khổ A4) để đọc chữ */
+async function prLongSlices(pg){
+  let u=pg.imgUrl;if(!u.startsWith('data:'))u=await urlToDataUrl(u);const img=await prImg(u),W=img.width;
+  let cuts=pg.cuts&&pg.cuts.length?pg.cuts:null;
+  if(!cuts){cuts=[];const ph=Math.round(W*1.414);for(let y=0;y<img.height;y+=ph)cuts.push({y,h:Math.min(ph,img.height-y)});}
+  return cuts.map(k=>{const c=document.createElement('canvas');c.width=W;c.height=k.h;c.getContext('2d').drawImage(img,0,k.y,W,k.h,0,0,W,k.h);return{imgUrl:c.toDataURL('image/jpeg',0.9)};});}
 async function prBuild(){
   showLoading('Đang tải bộ nhận chữ tiếng Việt...');await prLoadOCR();
-  let cur=0;const total=S.pages.length;
+  const SRC=S.long?await prLongSlices(S.pages[0]):S.pages;let cur=0;const total=SRC.length;
   const worker=await Tesseract.createWorker('vie',1,{logger:m=>{if(m.status==='recognizing text')showLoading(`Đang đọc đề: trang ${cur}/${total} — ${Math.round(m.progress*100)}%`);
     else if(/load|init/.test(m.status))showLoading('Đang tải dữ liệu tiếng Việt (lần đầu hơi lâu)...');}});
   const all=[],hs=[];
   try{
     for(let i=0;i<total;i++){cur=i+1;showLoading(`Đang đọc đề: trang ${cur}/${total}...`);
-      let u=S.pages[i].imgUrl;if(!u)continue;if(!u.startsWith('data:'))u=await urlToDataUrl(u);
+      let u=SRC[i].imgUrl;if(!u)continue;if(!u.startsWith('data:'))u=await urlToDataUrl(u);
       const {data}=await worker.recognize(u,{},{blocks:true}),lines=[];
       (data.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>{
         const t=(l.text||'').trim().replace(/\s+/g,' ');if(t)lines.push({t,c:l.confidence,b:l.bbox});})));
@@ -3973,6 +4024,7 @@ async function prSwap(pages,states,cur){
 }
 
 
+['setTool','togglePan'].forEach(n=>{const f=window[n];if(!f)return;window[n]=function(){const r=f.apply(this,arguments);longSyncTouch();return r;};});
 /* ═══ NÚT GOM "CÔNG CỤ": dời trang · dời nét · dời đề · tách · +trang · úp đề ═══ */
 function grpEl(){return document.getElementById('grpPop');}
 function grpClose(){const p=grpEl();if(p)p.classList.remove('open');}
