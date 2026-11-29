@@ -2149,6 +2149,7 @@ async function loadAndStartPDF(file){
 }
 function showApp(){
   uploadScreen.style.display='none';app.classList.add('active');
+  try{const a=document.activeElement;if(a&&a!==document.body)a.blur();fileInput.blur();}catch(_){}
   tryLockLandscape();requestFullscreen();checkOrientation();
   updateSessionBadge(window._currentSessionId);
   refitSoon();
@@ -2926,7 +2927,7 @@ function tpUp(){clearTimeout(TP.t);TP.t=null;if(!TP.down)return;TP.down=false;TP
 /* đổi công cụ giữa chừng thì nhấc bút trước */
 (function(){const _st=setTool;setTool=function(){tpUp();return _st.apply(this,arguments);};})();
 hitCanvas.addEventListener('mousedown',e=>{
-  if(e.button!==0)return;e.preventDefault();
+  if(e.button!==0)return;e.preventDefault();tpBlurFocus();
   if(TP.on){
     const now=performance.now(),dbl=now-TP.lastTapUp<TP_DTAP_GAP;   // chạm 2 lần liên tiếp = bắt đầu vẽ
     TP.downT=now;clearTimeout(TP.t);
@@ -2961,9 +2962,17 @@ window.addEventListener('mouseup',e=>{if(TP.on&&e.button===0)tpMouseUp();});
 window.addEventListener('blur',()=>{TP.keyHeld=false;tpUp();});
 /* Giữ Space hoặc Shift = vẽ, nhả = dừng (chỉ khi bật touchpad, không đang gõ chữ) */
 const TP_KEYS=['Space','ShiftLeft','ShiftRight'];
+function tpIsTyping(){
+  const a=document.activeElement;if(!a||a===document.body)return false;
+  if(a.isContentEditable||a.tagName==='TEXTAREA'||a.tagName==='SELECT')return true;
+  if(a.tagName==='INPUT')return !/^(button|checkbox|radio|range|file|color|submit|reset|image)$/i.test(a.type);
+  return false;
+}
+function tpBlurFocus(){const a=document.activeElement;if(a&&a!==document.body&&typeof a.blur==='function')a.blur();}
 document.addEventListener('keydown',e=>{
   if(!TP.on||!TP_KEYS.includes(e.code))return;
-  if(/INPUT|TEXTAREA|SELECT|BUTTON/.test((document.activeElement||{}).tagName||''))return;
+  if(tpIsTyping())return;                       // chỉ chặn khi đang gõ chữ thật sự
+  tpBlurFocus();                                // bỏ focus khỏi nút/ô chọn file/slider để Space/Shift không bị nuốt
   e.preventDefault();
   if(!e.repeat){TP.keyHeld=true;tpDown(TP.cx,TP.cy,'key');}
 });
