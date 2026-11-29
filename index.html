@@ -579,6 +579,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 #adl-msg{font-size:11px;color:var(--orange);min-height:14px;line-height:1.4}
 #printBtn.on,#prEditBtn.on,#prSplitBtn.on{background:var(--accent);color:#000;box-shadow:0 0 0 2px var(--accent)}
 #printBtn.on .lbl,#prEditBtn.on .lbl,#prSplitBtn.on .lbl{color:#000}
+#grpBtn.on{background:var(--accent);color:#000;box-shadow:0 0 0 2px var(--accent)}
+#grpBtn.on .lbl{color:#000}
+#grpPop{position:fixed;z-index:600;display:none;flex-wrap:wrap;justify-content:center;gap:4px;padding:6px;max-width:min(92vw,420px);
+  background:rgba(8,11,20,.98);border:1px solid rgba(255,255,255,.15);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.55)}
+#grpPop.open{display:flex}
+#grpPop .tb-btn{width:62px;flex:0 0 auto}
+#grpPop .tb-btn.active,#grpPop .tb-btn.pan-mode,#grpPop .tb-btn.on{background:var(--accent);color:#000}
+#grpPop .tb-btn.active .lbl,#grpPop .tb-btn.pan-mode .lbl,#grpPop .tb-btn.on .lbl{color:#000}
 #prLayer{display:none}
 #prLayer.split .prObj{cursor:text}
 .prObj{position:absolute;cursor:move;outline:1px dashed rgba(77,159,255,.7);touch-action:none}
@@ -786,6 +794,16 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     <button id="dim-cancel" onclick="hideDimInput()">✕</button>
   </div>
 
+  <div id="grpPop">
+    <button class="tb-btn" id="btn-pan" onclick="togglePan()" title="Kéo / di chuyển trang">🖐<span class="lbl">DỜI TRANG</span></button>
+    <button class="tb-btn" id="btn-lasso" onclick="setTool('lasso')" title="Dời nét vẽ">⭕<span class="lbl">DỜI NÉT</span></button>
+    <button class="tb-btn" id="prEditBtn" style="display:none" onclick="prEditToggle()" title="Kéo, phóng to, thu nhỏ từng đoạn / hình của đề">✋<span class="lbl">DỜI ĐỀ</span></button>
+    <button class="tb-btn" id="prSplitBtn" style="display:none" onclick="prSplitToggle()" title="Bôi đen chữ để tách thành khối riêng">✂️<span class="lbl">TÁCH</span></button>
+    <button class="tb-btn" id="prAddBtn" style="display:none" onclick="prAddPage(S.currentPage)" title="Thêm trang giấy kẻ trống">➕<span class="lbl">+TRANG</span></button>
+    <button class="tb-btn" id="prUpBtn" style="display:none" onclick="document.getElementById('prUpInput').click()" title="Úp thêm đề (ảnh / PDF) vào trang in này">📥<span class="lbl">ÚP ĐỀ</span></button>
+    <input type="file" id="prUpInput" accept="image/*,.pdf" multiple style="display:none">
+  </div>
+
   <div id="toolbar">
     <div class="tb-group">
       <button class="tb-btn active" id="btn-pen" onclick="setTool('pen')">✏️<span class="lbl">BÚT</span></button>
@@ -794,16 +812,12 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     </div>
     <div class="tb-sep"></div>
     <div class="tb-group">
-      <button class="tb-btn" id="btn-pan" onclick="togglePan()">🖐<span class="lbl">KÉO</span></button>
       <button class="tb-btn" id="btn-move" onclick="setTool('move')">👆<span class="lbl">CHỌN</span></button>
-      <button class="tb-btn" id="btn-lasso" onclick="setTool('lasso')">⭕<span class="lbl">DỜI NÉT</span></button>
+      <button class="tb-btn" id="grpBtn" onclick="grpToggle(event)" title="Dời trang · Dời nét · Dời đề · Tách · Thêm trang · Úp thêm đề">🧰<span class="lbl">CÔNG CỤ</span></button>
     </div>
     <div class="tb-sep"></div>
     <button class="tb-btn" id="btn-math" onclick="toggleMathPanel()">📐<span class="lbl">TOÁN</span></button>
     <button class="tb-btn" id="printBtn" onclick="togglePrint()" title="Chuyển đề thành chữ in trên giấy kẻ dòng">🖨️<span class="lbl">ĐỀ IN</span></button>
-    <button class="tb-btn" id="prEditBtn" style="display:none" onclick="prEditToggle()" title="Kéo, phóng to, thu nhỏ từng đoạn / hình của đề">✋<span class="lbl">DỜI ĐỀ</span></button>
-    <button class="tb-btn" id="prSplitBtn" style="display:none" onclick="prSplitToggle()" title="Bôi đen chữ để tách thành khối riêng">✂️<span class="lbl">TÁCH</span></button>
-    <button class="tb-btn" id="prAddBtn" style="display:none" onclick="prAddPage(S.currentPage)" title="Thêm trang giấy kẻ trống">➕<span class="lbl">+TRANG</span></button>
     <div class="tb-sep"></div>
     <button class="tb-btn hidden" id="btn-duplicate" onclick="duplicateSelected()">📋<span class="lbl">COPY</span></button>
     <button class="tb-btn danger hidden" id="btn-del" onclick="deleteSelected()">✂️<span class="lbl">XÓA</span></button>
@@ -3760,9 +3774,9 @@ function prPaint(pg,withObjs){const c=paperCanvas();if(withObjs){const x=c.getCo
 function prBake(pg){pg.imgUrl=prPaint(pg,true).toDataURL('image/jpeg',0.85);pg.imgW=PP.W;pg.imgH=PP.H;}
 
 /* Xếp các mục vào dòng kẻ; hết 36 dòng thì sang trang mới */
-function prLayout(items,medH){
+function prLayout(items,medH,base){
   const pages=[],FS=19;let objs,row=0,run=[];
-  const newPage=()=>{objs=[];row=0;pages.push({type:'image',objs});};newPage();
+  const newPage=()=>{objs=[];row=0;pages.push({type:'image',objs});};if(base){objs=base.pg.objs;row=base.row;pages.push(base.pg);}else newPage();
   /* chữ liền nhau gom thành MỘT khối (chỉ ngắt khi gặp hình hoặc hết trang) — muốn tách thì bôi đen */
   const flush=()=>{if(!run.length)return;const L=prWrap(run.join('\n'),PX.cw,FS);run=[];
     while(L.length){if(row>=PX.rows)newPage();const take=L.splice(0,PX.rows-row);
@@ -3783,7 +3797,7 @@ function prLayout(items,medH){
              bấm chuột phải (không kéo) = menu (bôi đen để tách / xóa); bấm chuột phải vào trang trống = menu thêm trang.
    Điện thoại: nút ✋ DỜI ĐỀ (kéo bằng ngón tay, chấm xanh = to/nhỏ), nút ✂️ TÁCH (bôi đen chữ rồi tách), nút ➕ +TRANG. */
 const PE={on:false,layer:null,sel:null,drag:null,dirty:false,split:false,auto:false,range:null};
-const PR_BTNS=['prEditBtn','prAddBtn','prSplitBtn'];
+const PR_BTNS=['prEditBtn','prAddBtn','prSplitBtn','prUpBtn'];
 function prBtns(show){PR_BTNS.forEach(id=>{const b=document.getElementById(id);if(b)b.style.display=show?'':'none';});}
 function prLayerEl(){if(PE.layer)return PE.layer;const d=document.createElement('div');d.id='prLayer';wrapper.appendChild(d);PE.layer=d;
   d.addEventListener('mousedown',e=>{if(e.button===0||(e.button===2&&e.target!==d))e.stopPropagation();});
@@ -3946,6 +3960,72 @@ async function prSwap(pages,states,cur){
   uploadPagesToCloud();
 }
 
+
+/* ═══ NÚT GOM "CÔNG CỤ": dời trang · dời nét · dời đề · tách · +trang · úp đề ═══ */
+function grpEl(){return document.getElementById('grpPop');}
+function grpClose(){const p=grpEl();if(p)p.classList.remove('open');}
+function grpToggle(e){if(e)e.stopPropagation();const p=grpEl(),b=document.getElementById('grpBtn');if(!p||!b)return;
+  if(p.classList.contains('open')){grpClose();return;}
+  p.classList.add('open');const r=b.getBoundingClientRect();
+  p.style.left=Math.max(4,Math.min(r.left+r.width/2-p.offsetWidth/2,innerWidth-p.offsetWidth-4))+'px';
+  p.style.bottom=(innerHeight-r.top+8)+'px';}
+function grpSync(){const p=grpEl(),b=document.getElementById('grpBtn');if(!p||!b)return;
+  b.classList.toggle('on',[...p.querySelectorAll('.tb-btn')].some(x=>x.classList.contains('active')||x.classList.contains('on')||x.classList.contains('pan-mode')));}
+(function(){const p=grpEl();if(!p)return;
+  new MutationObserver(grpSync).observe(p,{subtree:true,attributes:true,attributeFilter:['class']});grpSync();
+  p.addEventListener('click',e=>{if(e.target.closest('.tb-btn'))setTimeout(grpClose,0);});
+  document.addEventListener('pointerdown',e=>{if(!e.target.closest('#grpPop,#grpBtn'))grpClose();},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')grpClose();});
+  const inp=document.getElementById('prUpInput');if(inp)inp.addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';prAddExam(f);});})();
+
+/* ═══ ÚP THÊM ĐỀ vào trang in hiện tại: đọc chữ → xếp tiếp xuống các dòng kẻ còn trống; hết trang tự sang trang mới ═══ */
+function prAppendItems(items,medH){
+  const cur=S.currentPage,pg=S.pages[cur-1];let used=0;pg.objs.forEach(o=>{used=Math.max(used,o.y+o.h);});
+  let row=Math.max(0,Math.ceil((used-PX.top+3)/PX.gap));if(row>0)row++;row=Math.min(row,PX.rows);
+  const pages=prLayout(items,medH,{pg,row}),extra=pages.slice(1);
+  if(extra.length){S.pages.splice(cur,0,...extra);const ns={};
+    Object.keys(S.pageStates).forEach(k=>{const n=+k;ns[n>cur?n+extra.length:n]=S.pageStates[k];});S.pageStates=ns;}
+  bgCtx.clearRect(0,0,S.canvasW,S.canvasH);bgCtx.drawImage(prPaint(pg,true),0,0);   // nét vẽ nằm lớp riêng nên giữ nguyên
+  return extra.length;}
+async function prExamImages(files){
+  const urls=[];
+  for(const f of files){
+    if(/pdf/i.test(f.type)||/\.pdf$/i.test(f.name)){
+      pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise,n=Math.min(pdf.numPages,30);
+      for(let i=1;i<=n;i++){showLoading(`Đang đọc PDF ${i}/${n}...`);const p=await pdf.getPage(i),v1=p.getViewport({scale:1}),
+        vp=p.getViewport({scale:1400/Math.max(v1.width,v1.height)}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+        const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await p.render({canvasContext:x,viewport:vp}).promise;urls.push(c.toDataURL('image/jpeg',0.85));}
+    }else urls.push(await compress(await fileToDataURL(f),0.85,1400));
+  }
+  return urls;}
+async function prAddExam(files){
+  if(!files||!files.length)return;
+  if(!PR.on){showToast('Hãy bật ĐỀ IN trước');return;}
+  if(PR.busy)return;PR.busy=true;prEditOff();
+  try{
+    savePageState(S.currentPage);
+    const urls=await prExamImages(files);
+    showLoading('Đang tải bộ nhận chữ tiếng Việt...');await prLoadOCR();
+    let cur=0;const worker=await Tesseract.createWorker('vie',1,{logger:m=>{if(m.status==='recognizing text')showLoading(`Đang đọc đề úp thêm: ảnh ${cur}/${urls.length} — ${Math.round(m.progress*100)}%`);}});
+    const items=[],hs=[];
+    try{for(let i=0;i<urls.length;i++){cur=i+1;
+      const {data}=await worker.recognize(urls[i],{},{blocks:true}),lines=[];
+      (data.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>{
+        const t=(l.text||'').trim().replace(/\s+/g,' ');if(t)lines.push({t,c:l.confidence,b:l.bbox});})));
+      lines.forEach(l=>{if(l.c>=70)hs.push(l.b.y1-l.b.y0);});
+      items.push(...prAnalyze(await prImg(urls[i]),lines));}
+    }finally{await worker.terminate();}
+    if(!items.length)throw new Error('Không nhận ra nội dung nào trong đề vừa úp');
+    hs.sort((a,b)=>a-b);showLoading('Đang xếp vào dòng kẻ...');
+    const extra=prAppendItems(items,hs.length?hs[hs.length>>1]:24),pg=S.pages[S.currentPage-1],sid=window._currentSessionId;
+    updatePageNav();updateSelectionUI();
+    if(extra){try{await db.ref('exam_drawings/'+sid).remove();}catch(e){}dirtyPages.clear();Object.keys(S.pageStates).forEach(n=>dirtyPages.add(+n));uploadPagesToCloud();}
+    else{scheduleAutosave();cloudSaveBgImage(sid,S.currentPage,pg.imgUrl);}
+    showToast(extra?`📥 Đã úp thêm đề — tràn sang ${extra} trang mới ngay sau trang này`:'📥 Đã úp thêm đề vào trang này — dùng DỜI ĐỀ để kéo chỉnh');
+  }catch(e){console.error(e);showToast('❌ '+e.message);}
+  finally{hideLoading();PR.busy=false;}}
+
 async function togglePrint(){
   if(PR.busy)return;if(!S.pages.length||!app.classList.contains('active')){showToast('Hãy mở đề trước');return;}
   if(PR.on&&!PR.orig){showToast('📄 Đề này đã được chuyển thành đề in từ trước (không còn bản gốc trong phiên). Muốn đề gốc thì mở lại file đề');return;}
@@ -3977,7 +4057,7 @@ function prFlag(v){try{const sid=window._currentSessionId;if(sid)db.ref(`exam_se
 {const f=window.resumeSession;if(f)window.resumeSession=async function(){const r=await f.apply(this,arguments);
   try{const sid=window._currentSessionId;if(sid&&S.pages.length&&(await db.ref(`exam_sessions/${sid}/print_mode`).once('value')).val()){
     PR.on=true;PR.orig=null;PR.cache=null;document.getElementById('printBtn').classList.add('on');
-    const a=document.getElementById('prAddBtn');if(a)a.style.display='';showToast('🖨️ Phiên này đang ở dạng đề in');}}catch(e){}
+    prBtns(true);showToast('🖨️ Phiên này đang ở dạng đề in');}}catch(e){}
   return r;};}
 
 </script>
