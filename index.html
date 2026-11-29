@@ -587,6 +587,17 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 #grpPop .tb-btn{width:62px;flex:0 0 auto}
 #grpPop .tb-btn.active,#grpPop .tb-btn.pan-mode,#grpPop .tb-btn.on{background:var(--accent);color:#000}
 #grpPop .tb-btn.active .lbl,#grpPop .tb-btn.pan-mode .lbl,#grpPop .tb-btn.on .lbl{color:#000}
+#prCrop{position:fixed;inset:0;z-index:900;background:rgba(4,6,12,.96);display:flex;flex-direction:column;align-items:center;color:#fff;font-family:inherit}
+#prCrop .pcTop{padding:8px 12px;font-size:12px;font-weight:700;color:#9fb4ff;text-align:center}
+#prCrop .pcStage{flex:1;min-height:0;width:100%;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:4px}
+#prCrop .pcBox{position:relative;touch-action:none;cursor:crosshair;line-height:0;user-select:none}
+#prCrop .pcBox img{display:block;max-width:96vw;max-height:calc(100vh - 120px);pointer-events:none;-webkit-user-drag:none}
+#pcSel{position:absolute;border:2px dashed #4d9fff;background:rgba(77,159,255,.25);display:none;pointer-events:none}
+.pcMark{position:absolute;border:2px solid #00ff9f;background:rgba(0,255,159,.18);pointer-events:none}
+#prCrop .pcBar{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:8px}
+#prCrop .pcBar button{border:none;border-radius:8px;padding:10px 14px;font-size:13px;font-weight:700;cursor:pointer;background:#232a3d;color:#fff}
+#prCrop .pcBar button:disabled{opacity:.35;cursor:default}
+#prCrop .pcBar button.pri{background:var(--accent,#00e5ff);color:#000}
 #prLayer{display:none}
 #prLayer.split .prObj{cursor:text}
 .prObj{position:absolute;cursor:move;outline:1px dashed rgba(77,159,255,.7);touch-action:none}
@@ -800,8 +811,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     <button class="tb-btn" id="prEditBtn" style="display:none" onclick="prEditToggle()" title="Kéo, phóng to, thu nhỏ từng đoạn / hình của đề">✋<span class="lbl">DỜI ĐỀ</span></button>
     <button class="tb-btn" id="prSplitBtn" style="display:none" onclick="prSplitToggle()" title="Bôi đen chữ để tách thành khối riêng">✂️<span class="lbl">TÁCH</span></button>
     <button class="tb-btn" id="prAddBtn" style="display:none" onclick="prAddPage(S.currentPage)" title="Thêm trang giấy kẻ trống">➕<span class="lbl">+TRANG</span></button>
-    <button class="tb-btn" id="prUpBtn" style="display:none" onclick="document.getElementById('prUpInput').click()" title="Úp thêm đề (ảnh / PDF) vào trang in này">📥<span class="lbl">ÚP ĐỀ</span></button>
-    <input type="file" id="prUpInput" accept="image/*,.pdf" multiple style="display:none">
+    <button class="tb-btn" id="prUpBtn" style="display:none" onclick="document.getElementById('prUpInput').click()" title="Úp thêm đề: ảnh / PDF → cắt chọn vùng rồi dán lên trang · file Word → xếp vào dòng kẻ">📥<span class="lbl">ÚP ĐỀ</span></button>
+    <input type="file" id="prUpInput" accept="image/*,.pdf,.docx" multiple style="display:none">
   </div>
 
   <div id="toolbar">
@@ -3784,8 +3795,8 @@ function prLayout(items,medH,base){
   for(const it of items){
     if(it.kind==='t'){run.push(it.t);continue;}
     flush();
-    const k=Math.max(.5,Math.min(1.5,FS*1.2/medH));let w=it.w*k,h=it.h*k;
-    const s=Math.min(1,PX.cw/w,12*PX.gap/h);w*=s;h*=s;const need=Math.ceil((h+6)/PX.gap);
+    const k=it.k||Math.max(.5,Math.min(1.5,FS*1.2/medH));let w=it.w*k,h=it.h*k;
+    const s=Math.min(1,PX.cw/w,(it.mr||12)*PX.gap/h);w*=s;h*=s;const need=Math.ceil((h+6)/PX.gap);
     if(row+need>PX.rows&&row>0)newPage();
     objs.push({k:'i',cv:it.src,sx:it.x,sy:it.y,sw:it.w,sh:it.h,w,h,x:need>=3?PX.left+(PX.cw-w)/2:PX.left,y:PX.top+row*PX.gap+3});row+=need;
   }
@@ -4005,36 +4016,98 @@ async function prExamImages(files){
       pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
       const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise,n=Math.min(pdf.numPages,30);
       for(let i=1;i<=n;i++){showLoading(`Đang đọc PDF ${i}/${n}...`);const p=await pdf.getPage(i),v1=p.getViewport({scale:1}),
-        vp=p.getViewport({scale:1400/Math.max(v1.width,v1.height)}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
-        const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await p.render({canvasContext:x,viewport:vp}).promise;urls.push(c.toDataURL('image/jpeg',0.85));}
-    }else urls.push(await compress(await fileToDataURL(f),0.85,1400));
+        vp=p.getViewport({scale:1600/Math.max(v1.width,v1.height)}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+        const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await p.render({canvasContext:x,viewport:vp}).promise;urls.push(c.toDataURL('image/jpeg',0.88));}
+    }else urls.push(await compress(await fileToDataURL(f),0.88,1600));
   }
   return urls;}
+
+/* ── file Word (.docx): đọc chữ + ảnh trong file, KHÔNG cần thư viện ngoài ── */
+async function prUnzip(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf);let e=u8.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw new Error('File Word không hợp lệ');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const files={};
+  for(let i=0;i<n;i++){if(dv.getUint32(p,true)!==0x02014b50)break;
+    const m=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    const name=new TextDecoder().decode(u8.subarray(p+46,p+46+nl));p+=46+nl+el+cl;
+    const st=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true);files[name]={m,data:u8.subarray(st,st+cs)};}
+  return files;}
+async function prZipRead(f){if(f.m===0)return f.data;
+  const ds=new DecompressionStream('deflate-raw'),w=ds.writable.getWriter();w.write(f.data);w.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());}
+async function prReadDocx(file){
+  const z=await prUnzip(await file.arrayBuffer());if(!z['word/document.xml'])throw new Error('Không đọc được nội dung file Word');
+  const dec=async n=>new TextDecoder().decode(await prZipRead(z[n])),dom=t=>new DOMParser().parseFromString(t,'application/xml');
+  const doc=dom(await dec('word/document.xml')),rels={};
+  if(z['word/_rels/document.xml.rels'])[...dom(await dec('word/_rels/document.xml.rels')).getElementsByTagName('Relationship')].forEach(r=>rels[r.getAttribute('Id')]=r.getAttribute('Target'));
+  const walk=(n,o)=>{for(const c of n.childNodes){if(c.nodeType!==1)continue;const t=c.nodeName;
+    if(t==='w:t'||t==='m:t')o.txt+=c.textContent;else if(t==='w:tab'||t==='w:br')o.txt+=' ';
+    else if(t==='a:blip'){const id=c.getAttribute('r:embed');if(id)o.imgs.push(id);}
+    else if(t!=='mc:Fallback')walk(c,o);}};
+  const items=[],mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',bmp:'image/bmp',webp:'image/webp'};
+  for(const p of doc.getElementsByTagName('w:p')){
+    const o={txt:'',imgs:[]};walk(p,o);const t=o.txt.replace(/\s+/g,' ').trim();if(t)items.push({kind:'t',t});
+    for(const id of o.imgs){try{let tg=(rels[id]||'').replace(/^\//,'');tg=tg.startsWith('word/')?tg:'word/'+tg;const f=z[tg];if(!f)continue;
+      const ext=tg.split('.').pop().toLowerCase();if(!mime[ext])continue;
+      const img=await prImg(URL.createObjectURL(new Blob([await prZipRead(f)],{type:mime[ext]})));
+      items.push({kind:'i',src:img,x:0,y:0,w:img.width,h:img.height});}catch(_){}}}
+  if(!items.length)throw new Error('File Word không có nội dung đọc được');
+  return items;}
+
+/* ── cửa sổ cắt: kéo chọn vùng → "Cắt vùng chọn" (làm nhiều lần tùy ý) hoặc "Dán cả ảnh" ── */
+function prCropUI(urls){return new Promise(async resolve=>{
+  const imgs=await Promise.all(urls.map(prImg));let idx=0,sel=null,drag=null;const items=[],marks=imgs.map(()=>[]);
+  const m=document.createElement('div');m.id='prCrop';
+  m.innerHTML='<div class="pcTop" id="pcInfo"></div><div class="pcStage"><div class="pcBox" id="pcBox"><img id="pcImg" alt=""><div id="pcSel"></div></div></div>'+
+    '<div class="pcBar"><button id="pcPrev">◀</button><button id="pcNext">▶</button><button id="pcCut" disabled>✂️ Cắt vùng chọn</button><button id="pcAll">📌 Dán cả ảnh</button><button id="pcDone" class="pri">✓ Xong</button><button id="pcX">✕ Hủy</button></div>';
+  document.body.appendChild(m);
+  const $=id=>m.querySelector('#'+id),box=$('pcBox'),im=$('pcImg'),sd=$('pcSel'),cut=$('pcCut');
+  const info=()=>{$('pcInfo').textContent=`Ảnh ${idx+1}/${imgs.length} · đã lấy ${items.length} phần · kéo trên ảnh để chọn vùng cần cắt rồi bấm “Cắt vùng chọn” (cắt được nhiều vùng)`;
+    $('pcPrev').disabled=idx===0;$('pcNext').disabled=idx===imgs.length-1;};
+  const drawMarks=()=>{box.querySelectorAll('.pcMark').forEach(x=>x.remove());marks[idx].forEach(k=>{const d=document.createElement('div');d.className='pcMark';
+    d.style.cssText=`left:${k.x*100}%;top:${k.y*100}%;width:${k.w*100}%;height:${k.h*100}%`;box.appendChild(d);});};
+  const clearSel=()=>{sel=null;sd.style.display='none';cut.disabled=true;};
+  const show=()=>{im.src=imgs[idx].src;clearSel();drawMarks();info();};
+  const pt=e=>{const r=box.getBoundingClientRect();return{x:Math.max(0,Math.min(r.width,e.clientX-r.left)),y:Math.max(0,Math.min(r.height,e.clientY-r.top))};};
+  const paint=()=>{if(!sel)return;sd.style.cssText=`display:block;left:${sel.x}px;top:${sel.y}px;width:${sel.w}px;height:${sel.h}px`;};
+  box.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();box.setPointerCapture(e.pointerId);drag=pt(e);sel={x:drag.x,y:drag.y,w:0,h:0};cut.disabled=true;paint();});
+  box.addEventListener('pointermove',e=>{if(!drag)return;const p=pt(e);sel={x:Math.min(drag.x,p.x),y:Math.min(drag.y,p.y),w:Math.abs(p.x-drag.x),h:Math.abs(p.y-drag.y)};paint();});
+  const end=()=>{if(!drag)return;drag=null;if(sel&&sel.w>=12&&sel.h>=12)cut.disabled=false;else clearSel();};
+  box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
+  const close=v=>{document.removeEventListener('keydown',esc,true);m.remove();resolve(v);};
+  const esc=e=>{if(e.key==='Escape'){e.stopPropagation();close(null);}};document.addEventListener('keydown',esc,true);
+  cut.onclick=()=>{if(!sel)return;const I=imgs[idx],bw=box.clientWidth,bh=box.clientHeight,sx=I.naturalWidth/bw,sy=I.naturalHeight/bh;
+    const x=Math.round(sel.x*sx),y=Math.round(sel.y*sy),w=Math.max(1,Math.min(I.naturalWidth-x,Math.round(sel.w*sx))),h=Math.max(1,Math.min(I.naturalHeight-y,Math.round(sel.h*sy)));
+    const c=document.createElement('canvas');c.width=w;c.height=h;const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,w,h);cx.drawImage(I,x,y,w,h,0,0,w,h);
+    items.push({kind:'i',src:c,x:0,y:0,w,h,k:PX.cw/I.naturalWidth,mr:PX.rows});
+    marks[idx].push({x:sel.x/bw,y:sel.y/bh,w:sel.w/bw,h:sel.h/bh});clearSel();drawMarks();info();};
+  $('pcAll').onclick=()=>{const I=imgs[idx];items.push({kind:'i',src:I,x:0,y:0,w:I.naturalWidth,h:I.naturalHeight,k:PX.cw/I.naturalWidth,mr:PX.rows});
+    marks[idx].push({x:0,y:0,w:1,h:1});drawMarks();info();};
+  $('pcPrev').onclick=()=>{if(idx>0){idx--;show();}};$('pcNext').onclick=()=>{if(idx<imgs.length-1){idx++;show();}};
+  $('pcDone').onclick=()=>close(items);$('pcX').onclick=()=>close(null);
+  im.onload=drawMarks;show();});}
+
 async function prAddExam(files){
   if(!files||!files.length)return;
   if(!PR.on){showToast('Hãy bật ĐỀ IN trước');return;}
   if(PR.busy)return;PR.busy=true;prEditOff();
   try{
-    savePageState(S.currentPage);
-    await prEnsureObjs(S.pages[S.currentPage-1]);
-    const urls=await prExamImages(files);
-    showLoading('Đang tải bộ nhận chữ tiếng Việt...');await prLoadOCR();
-    let cur=0;const worker=await Tesseract.createWorker('vie',1,{logger:m=>{if(m.status==='recognizing text')showLoading(`Đang đọc đề úp thêm: ảnh ${cur}/${urls.length} — ${Math.round(m.progress*100)}%`);}});
-    const items=[],hs=[];
-    try{for(let i=0;i<urls.length;i++){cur=i+1;
-      const {data}=await worker.recognize(urls[i],{},{blocks:true}),lines=[];
-      (data.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>{
-        const t=(l.text||'').trim().replace(/\s+/g,' ');if(t)lines.push({t,c:l.confidence,b:l.bbox});})));
-      lines.forEach(l=>{if(l.c>=70)hs.push(l.b.y1-l.b.y0);});
-      items.push(...prAnalyze(await prImg(urls[i]),lines));}
-    }finally{await worker.terminate();}
-    if(!items.length)throw new Error('Không nhận ra nội dung nào trong đề vừa úp');
-    hs.sort((a,b)=>a-b);showLoading('Đang xếp vào dòng kẻ...');
-    const extra=prAppendItems(items,hs.length?hs[hs.length>>1]:24),pg=S.pages[S.currentPage-1],sid=window._currentSessionId;
+    savePageState(S.currentPage);await prEnsureObjs(S.pages[S.currentPage-1]);
+    const isDocx=f=>/\.docx$/i.test(f.name),isDoc=f=>/\.doc$/i.test(f.name);
+    if(files.some(isDoc))showToast('⚠️ File .doc cũ chưa đọc được — hãy lưu lại thành .docx');
+    const items=[];
+    for(const f of files.filter(isDocx)){showLoading('Đang đọc file Word...');items.push(...await prReadDocx(f));}
+    const pics=files.filter(f=>!isDocx(f)&&!isDoc(f));
+    if(pics.length){showLoading('Đang mở ảnh...');const urls=await prExamImages(pics);hideLoading();
+      const crops=await prCropUI(urls);if(crops)items.push(...crops);}
+    hideLoading();
+    if(!items.length){showToast('Chưa dán gì vào trang');return;}
+    showLoading('Đang dán vào trang...');
+    const extra=prAppendItems(items,22.8),pg=S.pages[S.currentPage-1],sid=window._currentSessionId;
     updatePageNav();updateSelectionUI();
     if(extra){try{await db.ref('exam_drawings/'+sid).remove();}catch(e){}dirtyPages.clear();Object.keys(S.pageStates).forEach(n=>dirtyPages.add(+n));uploadPagesToCloud();}
     else{scheduleAutosave();cloudSaveBgImage(sid,S.currentPage,pg.imgUrl);}
-    showToast(extra?`📥 Đã úp thêm đề — tràn sang ${extra} trang mới ngay sau trang này`:'📥 Đã úp thêm đề vào trang này — dùng DỜI ĐỀ để kéo chỉnh');
+    showToast(extra?`📥 Đã dán — tràn sang ${extra} trang mới ngay sau trang này`:'📥 Đã dán vào trang này — dùng DỜI ĐỀ để kéo, phóng to, thu nhỏ');
   }catch(e){console.error(e);showToast('❌ '+e.message);}
   finally{hideLoading();PR.busy=false;}}
 
