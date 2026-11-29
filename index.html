@@ -3986,7 +3986,7 @@ async function blInsert(atEnd){
     savePageState(cur);scheduleAutosave();
     if(!S.long)setLongMode(true);               // trang đã dài hơn màn hình → bật cuộn dọc
     fitToArea();
-    if(BL.on&&!atEnd){BL.scale=0;blDraw();}else if(BL.on){BL.y=null;blDraw();blBar();}
+    if(BL.on){BL.y=null;blDraw();blBar();}   // chèn xong: xóa vạch xanh, muốn chèn tiếp thì chạm chọn chỗ mới
     requestAnimationFrame(()=>{canvasArea.scrollTop=Math.max(0,(Y-60)*S.scale);});   // cuộn tới chỗ trống vừa thêm
     hideLoading();showToast('➕ Đã thêm chỗ viết đáp án');
     uploadPagesToCloud();
