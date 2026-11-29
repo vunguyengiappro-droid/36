@@ -577,15 +577,20 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   font-size:13px;padding:9px 10px;outline:none;font-family:var(--mono)}
 .adm-btn.pri{background:var(--accent);color:#000;border-color:var(--accent);padding:9px}
 #adl-msg{font-size:11px;color:var(--orange);min-height:14px;line-height:1.4}
-#printBtn.on,#prEditBtn.on{background:var(--accent);color:#000;box-shadow:0 0 0 2px var(--accent)}
-#printBtn.on .lbl,#prEditBtn.on .lbl{color:#000}
+#printBtn.on,#prEditBtn.on,#prSplitBtn.on{background:var(--accent);color:#000;box-shadow:0 0 0 2px var(--accent)}
+#printBtn.on .lbl,#prEditBtn.on .lbl,#prSplitBtn.on .lbl{color:#000}
 #prLayer{display:none}
+#prLayer.split .prObj{cursor:text}
 .prObj{position:absolute;cursor:move;outline:1px dashed rgba(77,159,255,.7);touch-action:none}
 .prObj.sel{outline:2px solid var(--accent)}
 .prObj canvas{width:100%;height:100%;display:block;pointer-events:none;mix-blend-mode:multiply}
+.prSel{position:absolute;background:rgba(77,159,255,.45);pointer-events:none}
 .prH{position:absolute;z-index:2;touch-action:none}
 .prH.rs{right:0;bottom:0;transform:translate(50%,50%);background:var(--accent);border-radius:50%;cursor:nwse-resize}
 .prH.del{right:0;top:0;transform:translate(50%,-50%);background:#ff4d6d;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 12px/1 sans-serif;cursor:pointer}
+#prMenu{position:fixed;z-index:400;display:flex;flex-direction:column;gap:4px;padding:6px;min-width:190px;background:var(--surface2);border:1px solid rgba(255,255,255,.15);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#prMenu button{border:none;border-radius:7px;padding:9px 12px;font-size:12px;font-weight:700;cursor:pointer;background:transparent;color:var(--text);text-align:left}
+#prMenu button:hover{background:var(--surface3)}
 </style>
 </head>
 <body>
@@ -797,6 +802,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     <button class="tb-btn" id="btn-math" onclick="toggleMathPanel()">📐<span class="lbl">TOÁN</span></button>
     <button class="tb-btn" id="printBtn" onclick="togglePrint()" title="Chuyển đề thành chữ in trên giấy kẻ dòng">🖨️<span class="lbl">ĐỀ IN</span></button>
     <button class="tb-btn" id="prEditBtn" style="display:none" onclick="prEditToggle()" title="Kéo, phóng to, thu nhỏ từng đoạn / hình của đề">✋<span class="lbl">DỜI ĐỀ</span></button>
+    <button class="tb-btn" id="prSplitBtn" style="display:none" onclick="prSplitToggle()" title="Bôi đen chữ để tách thành khối riêng">✂️<span class="lbl">TÁCH</span></button>
+    <button class="tb-btn" id="prAddBtn" style="display:none" onclick="prAddPage(S.currentPage)" title="Thêm trang giấy kẻ trống">➕<span class="lbl">+TRANG</span></button>
     <div class="tb-sep"></div>
     <button class="tb-btn hidden" id="btn-duplicate" onclick="duplicateSelected()">📋<span class="lbl">COPY</span></button>
     <button class="tb-btn danger hidden" id="btn-del" onclick="deleteSelected()">✂️<span class="lbl">XÓA</span></button>
@@ -3769,46 +3776,126 @@ function prLayout(items,medH){
   pages.forEach(prBake);return pages;
 }
 
-/* ═══ CHẾ ĐỘ DỜI ĐỀ: chọn từng đoạn / hình → kéo di chuyển, kéo góc dưới phải để to/nhỏ, ✕ để xóa ═══ */
-const PE={on:false,layer:null,sel:null,drag:null,dirty:false};
+/* ═══ CHẾ ĐỘ DỜI ĐỀ ═══
+   Máy tính: giữ CHUỘT PHẢI trên đoạn/hình rồi kéo = dời; giữ chuột phải ở góc dưới phải rồi kéo = to/nhỏ;
+             bấm chuột phải (không kéo) = menu (bôi đen để tách / xóa); bấm chuột phải vào trang trống = menu thêm trang.
+   Điện thoại: nút ✋ DỜI ĐỀ (kéo bằng ngón tay, chấm xanh = to/nhỏ), nút ✂️ TÁCH (bôi đen chữ rồi tách), nút ➕ +TRANG. */
+const PE={on:false,layer:null,sel:null,drag:null,dirty:false,split:false,auto:false,range:null};
+const PR_BTNS=['prEditBtn','prAddBtn','prSplitBtn'];
+function prBtns(show){PR_BTNS.forEach(id=>{const b=document.getElementById(id);if(b)b.style.display=show?'':'none';});}
 function prLayerEl(){if(PE.layer)return PE.layer;const d=document.createElement('div');d.id='prLayer';wrapper.appendChild(d);PE.layer=d;
-  d.addEventListener('mousedown',e=>{if(e.button===0)e.stopPropagation();});
+  d.addEventListener('mousedown',e=>{if(e.button===0||(e.button===2&&e.target!==d))e.stopPropagation();});
   d.addEventListener('touchstart',e=>{if(e.touches.length===1)e.stopPropagation();},{passive:false});
   ['touchmove','touchend','touchcancel'].forEach(ev=>d.addEventListener(ev,e=>{if(PE.drag||e.touches.length<2){e.stopPropagation();if(PE.drag&&e.cancelable)e.preventDefault();}},{passive:false}));
-  d.addEventListener('pointerdown',e=>{if(e.target===d)prSelect(null);});
+  d.addEventListener('pointerdown',e=>{if(e.target===d&&e.button===0){prSelect(null);prClearHL();}});
   document.addEventListener('pointermove',prMove);document.addEventListener('pointerup',prUp);document.addEventListener('pointercancel',prUp);
   return d;}
 function prPlace(el,o){el.style.left=o.x+'px';el.style.top=o.y+'px';el.style.width=o.w+'px';el.style.height=o.h+'px';}
 function prRedraw(el,o){const c=el.querySelector('canvas');c.width=Math.max(1,Math.ceil(o.w));c.height=Math.max(1,Math.ceil(o.h));prDrawObj(c.getContext('2d'),o,0,0);prPlace(el,o);}
 function prShow(){
-  const L=prLayerEl(),pg=S.pages[S.currentPage-1];L.innerHTML='';PE.sel=null;
+  const L=prLayerEl(),pg=S.pages[S.currentPage-1];L.innerHTML='';PE.sel=null;PE.range=null;
   L.style.cssText=`display:block;position:absolute;left:0;top:0;width:${S.canvasW}px;height:${S.canvasH}px;z-index:30;touch-action:none`;
+  L.classList.toggle('split',PE.split);
   pg.objs.forEach(o=>{const el=document.createElement('div');el.className='prObj';el.appendChild(document.createElement('canvas'));
     prRedraw(el,o);el.addEventListener('pointerdown',e=>prDown(e,o,el,'mv'));L.appendChild(el);});}
+function prElOf(o){const pg=S.pages[S.currentPage-1];return PE.layer.children[pg.objs.indexOf(o)];}
 function prSelect(o,el){
   PE.layer.querySelectorAll('.prObj').forEach(x=>{x.classList.remove('sel');x.querySelectorAll('.prH').forEach(h=>h.remove());});
-  PE.sel=o?o:null;if(!o)return;el.classList.add('sel');const z=Math.max(16,26/S.scale)+'px';
+  PE.sel=o||null;if(!o)return;el.classList.add('sel');const z=Math.max(16,26/S.scale)+'px';
   const h=document.createElement('div');h.className='prH rs';h.style.width=h.style.height=z;h.addEventListener('pointerdown',e=>prDown(e,o,el,'rs'));
   const d=document.createElement('div');d.className='prH del';d.textContent='✕';d.style.width=d.style.height=z;
-  d.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();const pg=S.pages[S.currentPage-1];pg.objs.splice(pg.objs.indexOf(o),1);PE.dirty=true;prShow();});
+  d.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();prDelete(o);});
   el.append(h,d);}
-function prDown(e,o,el,mode){if(e.button>0)return;e.stopPropagation();e.preventDefault();if(PE.sel!==o)prSelect(o,el);
-  const p=toCanvas(e.clientX,e.clientY);PE.drag={mode,o,el,px:p.x,py:p.y,x:o.x,y:o.y,w:o.w,h:o.h,fs:o.fs};}
-function prMove(e){const d=PE.drag;if(!d)return;e.preventDefault();const p=toCanvas(e.clientX,e.clientY),dx=p.x-d.px,dy=p.y-d.py,o=d.o;
+function prDelete(o){const pg=S.pages[S.currentPage-1];pg.objs.splice(pg.objs.indexOf(o),1);PE.dirty=true;prShow();}
+function prStartDrag(o,el,mode,cx,cy,right){const p=toCanvas(cx,cy);
+  PE.drag={mode,o,el,right,moved:false,cx,cy,px:p.x,py:p.y,x:o.x,y:o.y,w:o.w,h:o.h,fs:o.fs};}
+function prDown(e,o,el,mode){if(e.button!==0&&e.button!==2)return;e.stopPropagation();e.preventDefault();hideCtxMenu&&hideCtxMenu();
+  if(PE.sel!==o)prSelect(o,el);
+  if(PE.split&&o.k==='t'&&mode==='mv'){prClearHL();const a=prWordAt(o,toCanvas(e.clientX,e.clientY));PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);return;}
+  prStartDrag(o,el,mode,e.clientX,e.clientY,e.button===2);}
+function prMove(e){const d=PE.drag;if(!d)return;e.preventDefault();const p=toCanvas(e.clientX,e.clientY),o=d.o;
+  if(d.mode==='sel'){d.b=prWordAt(o,p);prHL(d.el,o,d.a,d.b);return;}
+  if(!d.moved){if(Math.abs(e.clientX-d.cx)+Math.abs(e.clientY-d.cy)<5)return;d.moved=true;}
+  const dx=p.x-d.px,dy=p.y-d.py;
   if(d.mode==='mv'){o.x=d.x+dx;o.y=d.y+dy;const g=(o.y-PX.top)/PX.gap,r=Math.round(g);if(Math.abs(g-r)*PX.gap<7)o.y=PX.top+r*PX.gap;prPlace(d.el,o);}
   else{const s=Math.max(.15,(d.w+dx)/d.w);o.w=d.w*s;if(o.k==='t'){o.fs=d.fs*s;prMeasure(o);}else o.h=d.h*s;prRedraw(d.el,o);}
   PE.dirty=true;}
-function prUp(){PE.drag=null;}
-function prEditOn(){const pg=S.pages[S.currentPage-1];if(!pg||!pg.objs){showToast('Hãy bật ĐỀ IN trước');return;}
+function prUp(e){const d=PE.drag;PE.drag=null;if(!d)return;
+  if(d.mode==='sel'){PE.range={o:d.o,el:d.el,a:Math.min(d.a,d.b),b:Math.max(d.a,d.b)};
+    prMenu(e.clientX,e.clientY,[['✂️ Tách ra',prDoSplit],['✕ Bỏ chọn',prClearHL]]);return;}
+  if(d.right&&!d.moved){PE.auto=false;prObjMenu(d.o,e.clientX,e.clientY);return;}
+  if(PE.auto&&d.moved){PE.auto=false;prEditOff();}}
+
+/* ── bôi đen chữ: tìm từ dưới con trỏ, tô sáng, tách thành khối riêng ── */
+function prWordAt(o,p){const n=o.L.length;let r=Math.max(0,Math.min(n-1,Math.floor((p.y-o.y)/o.lh))),x=p.x-o.x,base=0;
+  for(let i=0;i<r;i++)base+=o.L[i].length;const ln=o.L[r];let c=0;
+  for(let j=0;j<ln.length;j++){c+=ln[j].w;if(x<c)return base+j;}return base+ln.length-1;}
+function prHL(el,o,a,b){el.querySelectorAll('.prSel').forEach(x=>x.remove());const lo=Math.min(a,b),hi=Math.max(a,b);let k=0;
+  o.L.forEach((ln,r)=>{let x=0;ln.forEach(t=>{if(k>=lo&&k<=hi){const s=document.createElement('div');s.className='prSel';
+    s.style.cssText=`left:${x}px;top:${r*o.lh}px;width:${t.w}px;height:${o.lh}px`;el.appendChild(s);}x+=t.w;k++;});});}
+function prClearHL(){prMenuHide();PE.range=null;if(PE.layer)PE.layer.querySelectorAll('.prSel').forEach(x=>x.remove());}
+function prDoSplit(){const R=PE.range;if(!R)return;const o=R.o,pg=S.pages[S.currentPage-1],W=o.L.flat(),n=W.length;
+  const cuts=[[0,R.a],[R.a,R.b+1],[R.b+1,n]].filter(c=>c[1]>c[0]);let y=o.y,mid=null;
+  const parts=cuts.map(([s,e])=>{const p=prMeasure({k:'t',x:o.x,y,w:o.w,fs:o.fs,nb:Math.max(0,(o.nb||0)-s),text:W.slice(s,e).map(t=>t.s).join(' ')});
+    y+=p.h;if(s===R.a)mid=p;return p;});
+  pg.objs.splice(pg.objs.indexOf(o),1,...parts);PE.dirty=true;setSplit(false);prShow();prSelect(mid,prElOf(mid));
+  showToast('✂️ Đã tách. Kéo khối vừa tách đi chỗ khác nhé');}
+function setSplit(on){PE.split=on;if(PE.layer)PE.layer.classList.toggle('split',on);const b=document.getElementById('prSplitBtn');if(b)b.classList.toggle('on',on);if(!on)prClearHL();}
+function prSplitToggle(){if(!PR.on){showToast('Hãy bật ĐỀ IN trước');return;}if(!PE.on)prEditOn(true);setSplit(!PE.split);
+  if(PE.split)showToast('✂️ Vuốt lên chữ để bôi đen → nhả tay → bấm “Tách ra”');}
+
+/* ── menu (chuột phải) ── */
+function prMenuHide(){const m=document.getElementById('prMenu');if(m)m.remove();}
+function prMenu(x,y,items){prMenuHide();const m=document.createElement('div');m.id='prMenu';
+  items.forEach(([t,f])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{prMenuHide();f();};m.appendChild(b);});
+  document.body.appendChild(m);m.style.left=Math.max(4,Math.min(x+4,innerWidth-m.offsetWidth-8))+'px';m.style.top=Math.max(4,Math.min(y+4,innerHeight-m.offsetHeight-8))+'px';}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#prMenu'))prMenuHide();},true);
+function prObjMenu(o,x,y){prMenu(x,y,[o.k==='t'?['🔤 Bôi đen để tách',()=>{if(!PE.on)prEditOn(true);setSplit(true);}]:null,['🗑 Xóa khối này',()=>{if(!PE.on)prEditOn(true);prDelete(o);}]].filter(Boolean));}
+const prPageMenu=(x,y)=>prMenu(x,y,[['➕ Thêm trang sau trang này',()=>prAddPage(S.currentPage)],['➕ Thêm trang ở cuối',()=>prAddPage(S.pages.length)]]);
+
+/* chuột phải: bắt ở pha capture để dời/đổi cỡ khối đề ngay cả khi chưa bật DỜI ĐỀ (nét vẽ của bạn vẫn ưu tiên) */
+let PM=null;
+canvasArea.addEventListener('mousedown',e=>{
+  if(e.button!==2||!PR.on||e.target.closest('#prMenu'))return;
+  PM={x:e.clientX,y:e.clientY,skip:!!e.target.closest('.prObj')};
+  if(PE.on||PM.skip)return;
+  const p=toCanvas(e.clientX,e.clientY);if(findRightTarget(p)){PM.skip=true;return;}
+  const pg=S.pages[S.currentPage-1];if(!pg||!pg.objs)return;const z=Math.max(14,22/S.scale);
+  for(let i=pg.objs.length-1;i>=0;i--){const o=pg.objs[i];
+    const corner=Math.abs(p.x-(o.x+o.w))<=z&&Math.abs(p.y-(o.y+o.h))<=z,inside=p.x>=o.x&&p.x<=o.x+o.w&&p.y>=o.y&&p.y<=o.y+o.h;
+    if(!corner&&!inside)continue;
+    e.preventDefault();e.stopPropagation();PM.skip=true;prEditOn(true);PE.auto=true;
+    const el=prElOf(o);prSelect(o,el);prStartDrag(o,el,corner?'rs':'mv',e.clientX,e.clientY,true);return;}
+},true);
+window.addEventListener('mouseup',e=>{if(e.button!==2||!PM)return;const m=PM;PM=null;
+  if(m.skip||!PR.on||Math.hypot(e.clientX-m.x,e.clientY-m.y)>5)return;prPageMenu(e.clientX,e.clientY);});
+
+function prEditOn(quiet){const pg=S.pages[S.currentPage-1];if(!pg||!pg.objs){showToast('Hãy bật ĐỀ IN trước');return;}
   PE.on=true;PE.dirty=false;bgCtx.clearRect(0,0,S.canvasW,S.canvasH);bgCtx.drawImage(paperCanvas(),0,0);prShow();
-  document.getElementById('prEditBtn').classList.add('on');showToast('✋ Chạm đoạn/hình để chọn · kéo để dời · kéo chấm xanh để to/nhỏ · ✕ để xóa');}
-function prEditOff(){if(!PE.on)return;PE.on=false;PE.sel=null;PE.drag=null;const pg=S.pages[S.currentPage-1];
+  document.getElementById('prEditBtn').classList.add('on');
+  if(!quiet)showToast('✋ Chạm khối để chọn · kéo để dời · chấm xanh để to/nhỏ · ✕ để xóa');}
+function prEditOff(){if(!PE.on)return;PE.on=false;PE.sel=null;PE.drag=null;PE.auto=false;setSplit(false);const pg=S.pages[S.currentPage-1];
   if(PE.layer){PE.layer.style.display='none';PE.layer.innerHTML='';}
   document.getElementById('prEditBtn').classList.remove('on');
   if(pg&&pg.objs){bgCtx.clearRect(0,0,S.canvasW,S.canvasH);bgCtx.drawImage(prPaint(pg,true),0,0);
     if(PE.dirty){prBake(pg);scheduleAutosave();cloudSaveBgImage(window._currentSessionId,S.currentPage,pg.imgUrl);}}
   PE.dirty=false;}
 function prEditToggle(){if(PE.on)prEditOff();else prEditOn();}
+
+/* ── thêm trang giấy kẻ trống (sau trang hiện tại / ở cuối) ── */
+async function prAddPage(after){
+  if(!PR.on||PR.busy)return;PR.busy=true;
+  try{prEditOff();savePageState(S.currentPage);
+    const pg={type:'image',objs:[]};prBake(pg);S.pages.splice(after,0,pg);
+    const ns={};Object.keys(S.pageStates).forEach(k=>{const n=+k;ns[n>after?n+1:n]=S.pageStates[k];});S.pageStates=ns;
+    S.currentPage=after+1;S.selectedId=null;S.shapes=[];
+    await renderImagePage(S.currentPage);initPageState(S.currentPage);updatePageNav();updateSelectionUI();updateHistoryBtns();
+    const sid=window._currentSessionId;
+    if(after===S.pages.length-1){await cloudSaveBgImage(sid,S.currentPage,pg.imgUrl);saveToCloud();}
+    else{try{await db.ref('exam_drawings/'+sid).remove();}catch(e){}dirtyPages.clear();Object.keys(S.pageStates).forEach(n=>dirtyPages.add(+n));uploadPagesToCloud();}
+    showToast(`➕ Đã thêm trang ${S.currentPage}/${S.pages.length}`);
+  }catch(e){console.error(e);showToast('❌ '+e.message);}finally{PR.busy=false;}
+}
 
 async function prBuild(){
   showLoading('Đang tải bộ nhận chữ tiếng Việt...');await prLoadOCR();
@@ -3855,14 +3942,14 @@ async function togglePrint(){
       PR.cache.states=S.pageStates;PR.cache.cur=S.currentPage;
       await prSwap(PR.orig.pages,PR.orig.states,PR.orig.cur);PR.on=false;showToast('📄 Đã về đề gốc');
     }
-    document.getElementById('printBtn').classList.toggle('on',PR.on);document.getElementById('prEditBtn').style.display=PR.on?'':'none';
+    document.getElementById('printBtn').classList.toggle('on',PR.on);prBtns(PR.on);
   }catch(e){console.error(e);showToast('❌ '+e.message);}
   finally{hideLoading();PR.busy=false;}
 }
 
 /* mở đề mới / tiếp tục phiên khác → bỏ bản đề in cũ */
 ['loadMultiImages','loadPDFAsImages','resumeSession'].forEach(n=>{const f=window[n];if(!f)return;
-  window[n]=function(){prEditOff();PR.on=false;document.getElementById('prEditBtn').style.display='none';PR.cache=null;PR.orig=null;const b=document.getElementById('printBtn');if(b)b.classList.remove('on');return f.apply(this,arguments);};});
+  window[n]=function(){prEditOff();PR.on=false;prBtns(false);PR.cache=null;PR.orig=null;const b=document.getElementById('printBtn');if(b)b.classList.remove('on');return f.apply(this,arguments);};});
 
 ['changePage','goHome','compositeCurrentPage'].forEach(n=>{const f=window[n];if(!f)return;window[n]=function(){if(PE.on)prEditOff();return f.apply(this,arguments);};});
 
