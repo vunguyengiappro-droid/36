@@ -2342,14 +2342,15 @@ async function uploadPagesToCloud(){
       }
     }
     await saveToCloud();
-    if(failed){showToast(`⚠️ ${failed} ảnh chưa lưu được lên cloud`);setCloudIndicator('error');}
+    const _ln=window._longNote?window._longNote+' · ':'';
+    if(failed){showToast(_ln+`⚠️ ${failed} ảnh chưa lưu được lên cloud`);setCloudIndicator('error');}
     else{
       const h=window._bgHost||'Firebase';
-      if(h==='Cloudinary')showToast('✅ Ảnh đề đã lưu lên Cloudinary, link lưu ở Firebase');
+      if(h==='Cloudinary')showToast(_ln+'✅ Ảnh đề đã lưu lên Cloudinary, link lưu ở Firebase');
       else{   // đọc kỹ lý do, toast ngắn dễ bị che nên in cả ra Console
         const why=window._cloudErr?('Cloudinary: '+window._cloudErr):'';
         console.warn('[BG] Ảnh đang nằm ở '+h+'. '+why+(window._catboxErr?' | Catbox: '+window._catboxErr:''));
-        showToast('⚠️ Ảnh lưu ở '+h+(why?' — '+why:'')); }
+        showToast(_ln+'⚠️ Ảnh lưu ở '+h+(why?' — '+why:'')); }
       setCloudIndicator('saved');}
     syncHistoryFromCloud();
   }catch(e){
@@ -2395,7 +2396,7 @@ function refitSoon(){fitToArea();requestAnimationFrame(fitToArea);setTimeout(fit
 /* Giới hạn nền dài: máy tính (RAM đủ) cho nối được nhiều trang hơn; điện thoại / iPad giữ mức an toàn để không bị đứng hình.
    MAXPX = tổng số điểm ảnh tối đa của 1 lớp canvas (bài có 4 lớp + undo), MAXH = chiều cao tối đa (trình duyệt giới hạn ~32767) */
 const LONG_BIG=!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)&&!(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform))&&(navigator.deviceMemory||8)>=4;
-const LONG={W:1200,MINW:700,MAXPX:LONG_BIG?24e6:10e6,MAXH:LONG_BIG?32000:24000};
+const LONG={W:1200,MINW:LONG_BIG?560:640,MAXPX:LONG_BIG?24e6:10e6,MAXH:LONG_BIG?32000:24000};
 /* items: [{w,h,draw:async(ctx,y,W,h)}] → nối DỌC thành MỘT ảnh duy nhất rộng W, cao = tổng tỉ lệ thật; thay hoàn toàn nền cũ */
 async function buildLongPage(items){
   const hOf=(it,W)=>Math.max(1,Math.round(it.h*W/it.w)),hAt=(W,n)=>{let t=0;for(let i=0;i<n;i++)t+=hOf(items[i],W);return t;};
@@ -2412,7 +2413,8 @@ async function buildLongPage(items){
     await new Promise(r=>setTimeout(r,0));}
   const page={type:'image',imgUrl:c.toDataURL('image/jpeg',0.85),imgW:W,imgH:H,long:true,cuts};
   c.width=c.height=1;
-  if(n<items.length)showToast(`⚠️ File dài: chỉ nối ${n}/${items.length} trang đầu để máy không bị nặng`);
+  window._longNote='';
+  if(n<items.length){window._longNote=`⚠️ CHỈ NỐI ${n}/${items.length} TRANG ĐẦU (file quá dài cho máy này)`;showToast(window._longNote);}
   else if(W<LONG.W)showToast(`ℹ️ File dài nên giảm độ nét xuống ${W}px chiều rộng để máy không bị nặng`);
   return page;}
 async function applyLongPage(page){
