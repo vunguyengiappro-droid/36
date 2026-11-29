@@ -312,6 +312,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 #cloud-indicator.saving .dot{background:var(--orange);animation:pulse .6s ease-in-out infinite alternate}
 #cloud-indicator.saved .dot{background:var(--green);box-shadow:0 0 5px var(--green)}
 #cloud-indicator.error .dot{background:var(--red)}
+#cloud-indicator.unsaved .dot{background:var(--orange)}
 
 #session-badge{position:fixed;top:48px;left:8px;
   background:rgba(0,229,255,.08);border:1px solid rgba(0,229,255,.2);
@@ -1518,7 +1519,7 @@ function setCloudIndicator(state) {
   const txt = document.getElementById('cloud-text');
   if (!el||!txt) return;
   el.className = state;
-  const labels = { saving:'SAVING', saved:'SAVED', error:'ERROR' };
+  const labels = { saving:'SAVING', saved:'SAVED', error:'ERROR', unsaved:'CHƯA LƯU' };
   txt.textContent = labels[state] || 'CLOUD';
 }
 
@@ -1609,19 +1610,23 @@ function requestRender() {
 let autosaveTimer = null;
 const dirtyPages = new Set();   // các trang có nét vẽ thay đổi, cần đẩy lên cloud
 let _saving = false, _savePending = false;
+/* ── Chạy trực tiếp trên máy: vẽ xong KHÔNG tự gửi. Chỉ gửi lên server khi bấm 💾 LƯU, về trang chủ, hoặc thoát/ẩn app đột ngột ── */
+let _chg = 0, _savedChg = 0, _bgDirty = false;   // _chg tăng mỗi lần có thay đổi; _bgDirty = nền trang đã đổi (chèn chỗ viết) cần đẩy lại
 function scheduleAutosave() {
-  setCloudIndicator('saving');
-  clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => {
-    if (LS.phase !== 'idle' || S.isDrawing || S.draggingId !== null || S.resizingId !== null) { scheduleAutosave(); return; }   // đang khoanh/dời nét → chờ xong rồi mới lưu
-    saveToCloud();
-  }, 3000);
+  _chg++;
+  setCloudIndicator('unsaved');
+}
+async function flushToServer() {
+  if (!S.pages.length) return false;
+  if (_bgDirty) { _bgDirty = false; await uploadPagesToCloud(); if (_chg !== _savedChg) _bgDirty = true; return _chg === _savedChg; }
+  return !!(await saveToCloud());
 }
 
 async function saveToCloud() {
   if (!S.pages.length) return;                 // không ghi đè dữ liệu bằng phiên trống
   if (_saving) { _savePending = true; return; }
   _saving = true;
+  const _v = _chg;
   try {
     if (!window._currentSessionId) newSession();
     savePageState(S.currentPage);              // chụp nét vẽ trang hiện tại + đánh dấu cần lưu
@@ -1657,12 +1662,14 @@ async function saveToCloud() {
     const ok = await cloudSaveSession(window._currentSessionId, data);
     if (ok) {
       toSave.forEach(n => dirtyPages.delete(n));
-      setCloudIndicator('saved');
+      _savedChg = _v;
+      setCloudIndicator(_chg === _savedChg ? 'saved' : 'unsaved');
       updateHistoryMeta(window._currentSessionId, data);
     } else {
       setCloudIndicator('error');
       showToast('⚠️ Lỗi lưu cloud');
     }
+    return !!ok;
   } finally {
     _saving = false;
     if (_savePending) { _savePending = false; saveToCloud(); }
@@ -1687,7 +1694,7 @@ function startLiveSync(sid) {
     const v = snap.val(); if (!v || v.by === CLIENT_ID) return;
     const n = parseInt(String(snap.key).replace(/^p/, ''), 10);
     if (!n || n > S.pages.length) return;
-    if (dirtyPages.has(n)) return;                 // máy này đang có nét chưa lưu → giữ của mình
+    if (dirtyPages.has(n) || (n === S.currentPage && _chg !== _savedChg)) return;   // máy này đang có nét chưa lưu → giữ của mình
     applyRemotePage(n, v);
   };
   ref.once('value').then(() => {
@@ -1700,7 +1707,7 @@ function startLiveSync(sid) {
 async function applyRemotePage(n, v, tries = 0) {
   const busy = S.isDrawing || LS.phase !== 'idle' || S.curStroke;
   if (n === S.currentPage && busy) { if (tries < 40) setTimeout(() => applyRemotePage(n, v, tries + 1), 700); return; }
-  if (dirtyPages.has(n)) return;
+  if (dirtyPages.has(n) || (n === S.currentPage && _chg !== _savedChg)) return;
   const shapes = v.shapes ? (Array.isArray(v.shapes) ? v.shapes : Object.values(v.shapes)) : [];
   S.pageStates[n] = { penDataURL: v.penDataURL || null, penSnap: null, shapes: shapes.filter(Boolean), nextId: v.nextId || 1 };
   if (n === S.currentPage && app.classList.contains('active')) {
@@ -2096,8 +2103,9 @@ function saveImage(){
   const lbl=S.pages.length>1?(S.mode==='pdf'?`Trang PDF ${n}`:`Ảnh ${n}`):'Bài làm';
   galleryData[n]={dataURL,pageNum:n,label:lbl,savedAt:new Date()};
 
-  // 3. Đẩy nét bút lên cloud (autosave) — KHÔNG lưu gallery lên cloud từ đây
+  // 3. Gửi nét bút lên server NGAY (đây là chỗ duy nhất tự gửi khi đang làm bài) — KHÔNG lưu gallery lên cloud từ đây
   scheduleAutosave();
+  flushToServer().then(ok=>{if(ok)showToast('☁️ Đã gửi bài lên server');});
 
   if(document.getElementById('gallery-modal').classList.contains('open'))renderGallery();
 }
@@ -2244,8 +2252,14 @@ function tryLockLandscape(){if(screen.orientation?.lock)screen.orientation.lock(
 function requestFullscreen(){const e=document.documentElement;if(e.requestFullscreen)e.requestFullscreen().catch(()=>{});else if(e.webkitRequestFullscreen)e.webkitRequestFullscreen();}
 window.addEventListener('orientationchange',()=>setTimeout(()=>{checkOrientation();fitToArea();},300));
 window.addEventListener('resize',()=>setTimeout(()=>{checkOrientation();fitToArea();},100));
-window.addEventListener('beforeunload',()=>{if(S.pages.length>0)saveToCloud();});
-window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.pages.length>0)saveToCloud();});
+function exitFlush(){                                   // thoát / ẩn app / đóng tab → gửi ngay nếu còn thay đổi chưa lưu
+  if(!S.pages.length||(_chg===_savedChg&&!_bgDirty))return;
+  if(_bgDirty){flushToServer();return;}                 // nền đã đổi: phải đẩy nền trước rồi mới tới nét (giữ khớp nhau)
+  window._exitSync=true;try{saveToCloud();}finally{window._exitSync=false;}
+}
+window.addEventListener('beforeunload',exitFlush);
+window.addEventListener('pagehide',exitFlush);
+window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')exitFlush();});
 
 /* ══════════════════════════════════════════════════
    FILE UPLOAD
@@ -2520,7 +2534,7 @@ function savePageState(n){
   const st={penSnap,penDataURL:null,shapes:JSON.parse(JSON.stringify(S.shapes)),nextId:S.nextId,strokes:S.strokes.slice()};
   S.pageStates[n]=st;
   /* mã hóa PNG chạy nền (toBlob chụp bitmap ngay lúc gọi) → không còn khựng vài trăm ms mỗi lần lưu trang */
-  const pp=new Promise(res=>{try{drawCanvas.toBlob(b=>{
+  const pp=window._exitSync?Promise.resolve((()=>{try{st.penDataURL=drawCanvas.toDataURL('image/png');}catch(e){}return st.penDataURL;})()):new Promise(res=>{try{drawCanvas.toBlob(b=>{
     if(!b){res(null);return;}
     const fr=new FileReader();fr.onload=()=>{st.penDataURL=fr.result;res(fr.result);};fr.onerror=()=>res(null);fr.readAsDataURL(b);
   },'image/png');}catch(e){res(null);}});
@@ -3524,9 +3538,9 @@ function clearCanvas(){
 }
 function clearPenCanvas(){drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height);}
 function clearShapeCanvas(){shapeCtx.clearRect(0,0,shapeCanvas.width,shapeCanvas.height);}
-function goHome(){
+async function goHome(){
   if(!confirm('Về trang chủ? Bài làm sẽ được lưu lên cloud.'))return;
-  saveToCloud();
+  if(_chg!==_savedChg||_bgDirty){showLoading('Đang lưu lên server...');try{await flushToServer();}catch(e){}hideLoading();}
   stopLiveSync();
   S.pdfDoc=null;S.pages=[];S.pageStates=[];clearPenCanvas();clearShapeCanvas();
   bgCtx.clearRect(0,0,bgCanvas.width,bgCanvas.height);
@@ -3900,10 +3914,7 @@ function blToDataURL(cv,type,q){return new Promise((ok,no)=>{cv.toBlob(b=>{
   if(!b){try{ok(cv.toDataURL(type,q));}catch(e){no(e);}return;}
   const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.onerror=()=>no(fr.error);fr.readAsDataURL(b);},type,q);});}
 let _blUpT=null;
-function blScheduleUpload(){                    // gom nhiều lần chèn liên tiếp thành 1 lần đẩy cloud
-  clearTimeout(_blUpT);
-  _blUpT=setTimeout(()=>{if(_blankBusy){blScheduleUpload();return;}uploadPagesToCloud();},4000);
-}
+function blScheduleUpload(){_bgDirty=true;setCloudIndicator('unsaved');}   // nền đã đổi: sẽ đẩy lên server khi bấm 💾 LƯU / thoát
 const BL={on:false,y:null,mult:1,ruled:true,prevTool:'pen',page:0,scale:0,timer:null,ptr:new Map(),bad:false};
 
 (function(){const st=document.createElement('style');st.textContent=`
