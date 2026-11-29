@@ -422,6 +422,28 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 .sql-btn.done{background:var(--green);color:#000}
 .sql-btn.skip{background:var(--surface2);color:var(--muted);border:1px solid var(--border)}
 #hit-canvas.tp-down{outline:2px solid rgba(0,229,255,.55);outline-offset:-2px;}
+
+/* ── Trang chủ gộp gọn ── */
+#upload-screen{justify-content:flex-start;gap:12px;padding:24px 20px}
+#upload-screen>:first-child{margin-top:auto}
+#upload-screen>:last-child{margin-bottom:auto}
+.upload-zone{padding:22px 20px;gap:8px}
+.upload-icon{font-size:32px}
+#home-card{width:100%;max-width:400px;background:var(--surface);border:1px solid var(--border);
+  border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+#home-card #cloud-status{max-width:none;border:none;border-bottom:1px solid var(--border);
+  border-radius:0;background:transparent;padding:10px 16px}
+#home-card #session-panel{max-width:none;border:none;border-radius:0;background:transparent;padding:12px 16px;gap:8px}
+#home-card #history-panel{display:block;max-width:none;border:none;border-top:1px solid var(--border);
+  border-radius:0;background:transparent;padding:0}
+#history-panel summary{display:flex;align-items:center;gap:8px;padding:11px 16px;cursor:pointer;
+  list-style:none;user-select:none}
+#history-panel summary::-webkit-details-marker{display:none}
+#history-panel summary:hover{background:rgba(255,255,255,.03)}
+#history-panel .hp-count{margin-right:auto}
+#history-panel .hp-chev{color:var(--muted);font-size:12px;transition:transform .2s}
+#history-panel[open] .hp-chev{transform:rotate(180deg)}
+#history-panel .hp-body{display:flex;flex-direction:column;gap:10px;padding:0 16px 14px}
 </style>
 </head>
 <body>
@@ -463,44 +485,6 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     <div class="upload-sub">Upload đề thi, vẽ và khoanh đáp án ngay<br>☁️ Tự động lưu lên Firebase Cloud</div>
   </div>
 
-  <div id="cloud-status" class="connecting">
-    <div class="cs-dot"></div>
-    <span class="cs-text" id="cs-text">Đang kết nối Firebase...</span>
-    <span class="cs-id" id="cs-session-id" onclick="showShareModal()" style="display:none"></span>
-  </div>
-
-  <div id="session-panel">
-    <div class="sp-title">// CLOUD SESSION</div>
-    <div class="sp-row">
-      <input type="text" id="session-input" placeholder="Nhập mã phiên để tiếp tục..." maxlength="8">
-      <button class="sp-btn join" onclick="joinSession()">JOIN</button>
-      <button class="sp-btn new" onclick="newSession()">NEW</button>
-    </div>
-    <div class="sp-hint">📌 Mỗi phiên có mã 6 ký tự. Dùng cùng mã để tiếp tục từ thiết bị khác.</div>
-  </div>
-
-  <div id="history-panel">
-    <div class="hp-header">
-      <div class="hp-title">// HISTORY</div>
-      <div class="hp-count" id="hp-count">0/30</div>
-    </div>
-    <div class="hp-device">
-      <span class="hp-device-label">MÃ MÁY: <b id="hp-device-id">----</b></span>
-      <span style="display:flex;gap:4px">
-        <button class="hp-device-btn" onclick="copyDeviceId()">COPY</button>
-        <button class="hp-device-btn" onclick="changeDeviceId()">ĐỔI MÃ</button>
-      </span>
-    </div>
-    <div class="hp-storage-label">
-      <span>LocalStorage</span>
-      <span id="hp-size-label">0 KB</span>
-    </div>
-    <div class="hp-storage-bar"><div class="hp-storage-fill" id="hp-storage-fill" style="width:0%"></div></div>
-    <div class="hp-list" id="hp-list">
-      <div class="hp-empty">Chưa có bài làm nào được lưu</div>
-    </div>
-  </div>
-
   <div id="resume-banner">
     <div class="rb-title">☁️ Tìm thấy bài làm trên cloud!</div>
     <div class="rb-info" id="resume-info">Đang tải...</div>
@@ -523,8 +507,48 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     </div>
     <div class="preview-list" id="preview-list"></div>
   </div>
-  <button class="upload-btn" onclick="document.getElementById('file-input').click()">📂 Chọn đề thi</button>
   <button class="start-btn" id="start-btn" style="display:none" onclick="startExam()">🚀 Bắt đầu làm bài</button>
+
+  <div id="home-card">
+    <div id="cloud-status" class="connecting">
+      <div class="cs-dot"></div>
+      <span class="cs-text" id="cs-text">Đang kết nối Firebase...</span>
+      <span class="cs-id" id="cs-session-id" onclick="showShareModal()" style="display:none"></span>
+    </div>
+
+    <div id="session-panel">
+      <div class="sp-row">
+        <input type="text" id="session-input" placeholder="Nhập mã phiên để tiếp tục..." maxlength="8">
+        <button class="sp-btn join" onclick="joinSession()">JOIN</button>
+        <button class="sp-btn new" onclick="newSession()">NEW</button>
+      </div>
+      <div class="sp-hint">📌 Dùng cùng mã phiên để tiếp tục bài trên thiết bị khác.</div>
+    </div>
+
+    <details id="history-panel">
+      <summary>
+        <span class="hp-title">LỊCH SỬ</span>
+        <span class="hp-count" id="hp-count">0/30</span>
+        <span class="hp-chev">▾</span>
+      </summary>
+      <div class="hp-body">
+        <div class="hp-device">
+          <span class="hp-device-label">MÃ MÁY: <b id="hp-device-id">----</b></span>
+          <span style="display:flex;gap:4px">
+            <button class="hp-device-btn" onclick="copyDeviceId()">COPY</button>
+            <button class="hp-device-btn" onclick="changeDeviceId()">ĐỔI MÃ</button>
+          </span>
+        </div>
+        <div>
+          <div class="hp-storage-label"><span>LocalStorage</span><span id="hp-size-label">0 KB</span></div>
+          <div class="hp-storage-bar" style="margin-top:4px"><div class="hp-storage-fill" id="hp-storage-fill" style="width:0%"></div></div>
+        </div>
+        <div class="hp-list" id="hp-list">
+          <div class="hp-empty">Chưa có bài làm nào được lưu</div>
+        </div>
+      </div>
+    </details>
+  </div>
 </div>
 
 <div id="loading"><div class="spinner"></div><p id="loading-msg">Đang tải...</p></div>
@@ -1055,6 +1079,8 @@ function loadHistoryList() {
   if(sizeEl) sizeEl.textContent = sizeKB > 1024 ? `${(sizeKB/1024).toFixed(1)} MB` : `${sizeKB} KB`;
   const fillEl = document.getElementById('hp-storage-fill');
   if(fillEl) fillEl.style.width = Math.min(100,(sizeKB/(5*1024))*100)+'%';
+  const hpEl = document.getElementById('history-panel');
+  if (hpEl && !hpEl.dataset.init) { hpEl.dataset.init = '1'; hpEl.open = hist.length > 0; }   // lần đầu: có lịch sử thì tự mở
   if (!hist.length) { list.innerHTML = '<div class="hp-empty">Chưa có bài làm nào được lưu</div>'; return; }
   list.innerHTML = '';
   hist.forEach(h => {
