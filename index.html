@@ -3930,17 +3930,18 @@ async function prSwap(pages,states,cur){
 
 async function togglePrint(){
   if(PR.busy)return;if(!S.pages.length||!app.classList.contains('active')){showToast('Hãy mở đề trước');return;}
+  if(PR.on&&!PR.orig){showToast('📄 Đề này đã được chuyển thành đề in từ trước (không còn bản gốc trong phiên). Muốn đề gốc thì mở lại file đề');return;}
   PR.busy=true;prEditOff();
   try{
     savePageState(S.currentPage);
     if(!PR.on){
       if(!PR.cache)PR.cache={pages:await prBuild(),states:{},cur:1};
       PR.orig={pages:S.pages,states:S.pageStates,cur:S.currentPage};
-      await prSwap(PR.cache.pages,PR.cache.states,PR.cache.cur||1);PR.on=true;
+      await prSwap(PR.cache.pages,PR.cache.states,PR.cache.cur||1);PR.on=true;prFlag(true);
       showToast(`🖨️ Đã chuyển thành đề in: ${S.pages.length} trang. Bấm lại để về đề gốc`);
     }else{
       PR.cache.states=S.pageStates;PR.cache.cur=S.currentPage;
-      await prSwap(PR.orig.pages,PR.orig.states,PR.orig.cur);PR.on=false;showToast('📄 Đã về đề gốc');
+      await prSwap(PR.orig.pages,PR.orig.states,PR.orig.cur);PR.on=false;prFlag(false);showToast('📄 Đã về đề gốc');
     }
     document.getElementById('printBtn').classList.toggle('on',PR.on);prBtns(PR.on);
   }catch(e){console.error(e);showToast('❌ '+e.message);}
@@ -3952,6 +3953,14 @@ async function togglePrint(){
   window[n]=function(){prEditOff();PR.on=false;prBtns(false);PR.cache=null;PR.orig=null;const b=document.getElementById('printBtn');if(b)b.classList.remove('on');return f.apply(this,arguments);};});
 
 ['changePage','goHome','compositeCurrentPage'].forEach(n=>{const f=window[n];if(!f)return;window[n]=function(){if(PE.on)prEditOff();return f.apply(this,arguments);};});
+
+/* Nhớ phiên đã là đề in: mở lại phiên thì không chuyển lần nữa (tránh bị in trùng 2 lần) */
+function prFlag(v){try{const sid=window._currentSessionId;if(sid)db.ref(`exam_sessions/${sid}/print_mode`).set(v?true:null);}catch(e){}}
+{const f=window.resumeSession;if(f)window.resumeSession=async function(){const r=await f.apply(this,arguments);
+  try{const sid=window._currentSessionId;if(sid&&S.pages.length&&(await db.ref(`exam_sessions/${sid}/print_mode`).once('value')).val()){
+    PR.on=true;PR.orig=null;PR.cache=null;document.getElementById('printBtn').classList.add('on');
+    const a=document.getElementById('prAddBtn');if(a)a.style.display='';showToast('🖨️ Phiên này đang ở dạng đề in');}}catch(e){}
+  return r;};}
 
 </script>
 </body>
