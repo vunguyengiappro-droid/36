@@ -577,6 +577,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   font-size:13px;padding:9px 10px;outline:none;font-family:var(--mono)}
 .adm-btn.pri{background:var(--accent);color:#000;border-color:var(--accent);padding:9px}
 #adl-msg{font-size:11px;color:var(--orange);min-height:14px;line-height:1.4}
+#printBtn.on{background:var(--accent);color:#000;box-shadow:0 0 0 2px var(--accent)}
+#printBtn.on .lbl{color:#000}
 </style>
 </head>
 <body>
@@ -786,6 +788,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     </div>
     <div class="tb-sep"></div>
     <button class="tb-btn" id="btn-math" onclick="toggleMathPanel()">📐<span class="lbl">TOÁN</span></button>
+    <button class="tb-btn" id="printBtn" onclick="togglePrint()" title="Chuyển đề thành chữ in trên giấy kẻ dòng">🖨️<span class="lbl">ĐỀ IN</span></button>
     <div class="tb-sep"></div>
     <button class="tb-btn hidden" id="btn-duplicate" onclick="duplicateSelected()">📋<span class="lbl">COPY</span></button>
     <button class="tb-btn danger hidden" id="btn-del" onclick="deleteSelected()">✂️<span class="lbl">XÓA</span></button>
@@ -3667,6 +3670,141 @@ testConnection().then(async ok=>{
     openHistorySession(hist[0].id);
   }
 });
+</script>
+<script>
+/* ═══════════ ĐỀ IN: chuyển đề thành chữ in trên giấy kẻ dòng (A4), số trang tùy ý ═══════════
+   Quy trình: OCR từng trang đề (Tesseract, tiếng Việt) → dòng chữ chắc chắn đúng được gõ lại lên dòng kẻ;
+   công thức / hình vẽ / dòng OCR kém tin cậy được cắt nguyên ảnh và đặt vào đúng số dòng kẻ cần;
+   hết trang tự sang trang mới. Bật lại nút để quay về đề gốc (nét vẽ mỗi bên giữ riêng). */
+const PP={W:928,H:1200,k:1200/792,n:37};
+const PX={top:90*PP.k,gap:18*PP.k,left:35*PP.k,right:574*PP.k,rows:36};PX.cw=PX.right-PX.left;
+const PR={on:false,cache:null,orig:null,busy:false};
+const PR_MATH=/[=^√∫∑π≤≥≠±∞{}_\\|<>−]|\d\s*[+\/*×÷]\s*[\p{L}\d(]/u;
+const PR_NEW=/^(Câu|Bài|Phần|Question)\b|^[A-Da-d][.)]\s|^\d+[.)]\s|^[-•–]\s/i;
+
+function prLoadOCR(){return new Promise((ok,no)=>{if(window.Tesseract)return ok();const s=document.createElement('script');
+  s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;
+  s.onerror=()=>no(new Error('Không tải được bộ nhận chữ (cần có mạng)'));document.head.appendChild(s);});}
+function prImg(u){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('Không đọc được ảnh đề'));i.src=u;});}
+
+function paperCanvas(){const c=document.createElement('canvas');c.width=PP.W;c.height=PP.H;const x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.strokeStyle='#7f7f7f';x.lineWidth=1.5;x.beginPath();
+  for(let i=0;i<PP.n;i++){const y=Math.round(PX.top+i*PX.gap)+.5;x.moveTo(PX.left,y);x.lineTo(PX.right,y);}x.stroke();return c;}
+
+/* Một trang đề → danh sách mục theo thứ tự đọc: chữ (kind 't') hoặc ảnh cắt (kind 'i') */
+function prAnalyze(img,lines){
+  const W=img.width,H=img.height,src=document.createElement('canvas');src.width=W;src.height=H;
+  const sx=src.getContext('2d',{willReadFrequently:true});sx.fillStyle='#fff';sx.fillRect(0,0,W,H);sx.drawImage(img,0,0);
+  const good=l=>l.c>=70&&l.t.length>=2&&!PR_MATH.test(l.t)&&((l.t.match(/[\p{L}\p{N}\s.,;:!?()'"%\-–]/gu)||[]).length/l.t.length)>.85;
+  const mk=document.createElement('canvas');mk.width=W;mk.height=H;const mx=mk.getContext('2d',{willReadFrequently:true});
+  mx.drawImage(src,0,0);mx.fillStyle='#fff';
+  const items=[];
+  lines.forEach(l=>{if(!good(l))return;const b=l.b;mx.fillRect(b.x0-3,b.y0-3,b.x1-b.x0+6,b.y1-b.y0+6);
+    items.push({kind:'t',t:l.t,y:b.y0,x:b.x0,h:b.y1-b.y0});});
+  /* phần mực còn lại (công thức, hình) → gom thành khối */
+  const C=5,gw=Math.ceil(W/C),gh=Math.ceil(H/C),px=mx.getImageData(0,0,W,H).data,g=new Uint8Array(gw*gh);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4;if(px[i]+px[i+1]+px[i+2]<510)g[((y/C)|0)*gw+((x/C)|0)]++;}
+  const d=new Uint8Array(gw*gh);
+  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++)if(g[y*gw+x]>=2)for(let dy=-1;dy<=1;dy++)for(let dx=-3;dx<=3;dx++){
+    const nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<gw&&ny<gh)d[ny*gw+nx]=1;}
+  const seen=new Uint8Array(gw*gh),comps=[];
+  for(let s=0;s<gw*gh;s++){if(!d[s]||seen[s])continue;const q=[s];seen[s]=1;let x0=1e9,y0=1e9,x1=-1,y1=-1,ink=0;
+    while(q.length){const p=q.pop(),cx=p%gw,cy=(p/gw)|0;ink+=g[p];x0=Math.min(x0,cx);x1=Math.max(x1,cx);y0=Math.min(y0,cy);y1=Math.max(y1,cy);
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=cx+dx,ny=cy+dy,n=ny*gw+nx;
+        if(nx>=0&&ny>=0&&nx<gw&&ny<gh&&d[n]&&!seen[n]){seen[n]=1;q.push(n);}}}
+    if(ink>=6)comps.push({x0:x0*C,y0:y0*C,x1:(x1+1)*C,y1:(y1+1)*C});}
+  comps.sort((a,b)=>a.y0-b.y0);const bands=[];
+  comps.forEach(c=>{const b=bands[bands.length-1];
+    if(b&&c.y0<b.y1-2){b.x0=Math.min(b.x0,c.x0);b.x1=Math.max(b.x1,c.x1);b.y1=Math.max(b.y1,c.y1);}else bands.push({...c});});
+  bands.forEach(b=>{const w=Math.min(W,b.x1)-Math.max(0,b.x0),h=Math.min(H,b.y1)-Math.max(0,b.y0);
+    if(w>=14&&h>=10)items.push({kind:'i',src:src,x:Math.max(0,b.x0),y:Math.max(0,b.y0),w,h});});
+  items.sort((a,b)=>a.y-b.y||a.x-b.x);
+  /* nối các dòng cùng đoạn, tách khi gặp "Câu…", "A.", "1." … */
+  const out=[];items.forEach(it=>{const p=out[out.length-1];
+    if(it.kind==='t'&&p&&p.kind==='t'&&!PR_NEW.test(it.t)&&it.y-(p.y+p.lastH)<p.lastH*.9){p.t+=' '+it.t;p.lastH=it.h;p.y=it.y;}
+    else out.push({...it,lastH:it.h||0});});
+  return out;
+}
+
+/* Xếp các mục vào dòng kẻ; hết 36 dòng thì sang trang mới */
+function prLayout(items,medH){
+  const pages=[];let cv,cx,row=0,FS=19;
+  const newPage=()=>{cv=paperCanvas();cx=cv.getContext('2d');row=0;pages.push(cv);};newPage();
+  const font=b=>cx.font=`${b?'bold ':''}${FS}px Arial,"Segoe UI",sans-serif`;
+  for(const it of items){
+    if(it.kind==='t'){
+      const nb=/^(Câu|Bài)\b/i.test(it.t)?2:0;let line=[],w=0;
+      const flush=()=>{if(!line.length)return;if(row>=PX.rows)newPage();let x=PX.left;cx.fillStyle='#111';
+        for(const o of line){font(o.b);cx.fillText(o.s,x,PX.top+(row+1)*PX.gap-7);x+=o.w;}row++;line=[];w=0;};
+      it.t.split(' ').forEach((s,i)=>{const b=i<nb;font(b);const ww=cx.measureText(s+' ').width;
+        if(w+ww>PX.cw&&line.length)flush();line.push({s,b,w:ww});w+=ww;});
+      flush();
+    }else{
+      const k=Math.max(.5,Math.min(1.5,FS*1.2/medH));let w=it.w*k,h=it.h*k;
+      const s=Math.min(1,PX.cw/w,12*PX.gap/h);w*=s;h*=s;const need=Math.ceil((h+6)/PX.gap);
+      if(row+need>PX.rows&&row>0)newPage();
+      cx.globalCompositeOperation='multiply';   // phần trắng của ảnh không che dòng kẻ
+      cx.drawImage(it.src,it.x,it.y,it.w,it.h,need>=3?PX.left+(PX.cw-w)/2:PX.left,PX.top+row*PX.gap+3,w,h);
+      cx.globalCompositeOperation='source-over';row+=need;
+    }
+  }
+  return pages.map(c=>({type:'image',imgUrl:c.toDataURL('image/jpeg',0.85),imgW:c.width,imgH:c.height}));
+}
+
+async function prBuild(){
+  showLoading('Đang tải bộ nhận chữ tiếng Việt...');await prLoadOCR();
+  let cur=0;const total=S.pages.length;
+  const worker=await Tesseract.createWorker('vie',1,{logger:m=>{if(m.status==='recognizing text')showLoading(`Đang đọc đề: trang ${cur}/${total} — ${Math.round(m.progress*100)}%`);
+    else if(/load|init/.test(m.status))showLoading('Đang tải dữ liệu tiếng Việt (lần đầu hơi lâu)...');}});
+  const all=[],hs=[];
+  try{
+    for(let i=0;i<total;i++){cur=i+1;showLoading(`Đang đọc đề: trang ${cur}/${total}...`);
+      let u=S.pages[i].imgUrl;if(!u)continue;if(!u.startsWith('data:'))u=await urlToDataUrl(u);
+      const {data}=await worker.recognize(u,{},{blocks:true}),lines=[];
+      (data.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>{
+        const t=(l.text||'').trim().replace(/\s+/g,' ');if(t)lines.push({t,c:l.confidence,b:l.bbox});})));
+      lines.forEach(l=>{if(l.c>=70)hs.push(l.b.y1-l.b.y0);});
+      all.push(prAnalyze(await prImg(u),lines));}
+  }finally{await worker.terminate();}
+  const items=all.flat();if(!items.length)throw new Error('Không nhận ra nội dung nào trong đề');
+  hs.sort((a,b)=>a-b);showLoading('Đang xếp chữ vào dòng kẻ...');
+  return prLayout(items,hs.length?hs[hs.length>>1]:24);
+}
+
+async function prSwap(pages,states,cur){
+  showLoading('Đang chuyển trang...');
+  S.pages=pages;S.pageStates=states;S.mode='images';S.pdfDoc=null;S.currentPage=cur;S.selectedId=null;S.shapes=[];dirtyPages.clear();
+  await renderImagePage(cur);
+  if(S.pageStates[cur])await _restoreQuick(cur);else initPageState(cur);
+  updatePageNav();updateSelectionUI();updateHistoryBtns();refitSoon();
+  try{await db.ref('exam_drawings/'+window._currentSessionId).remove();}catch(e){}   // nét cũ thuộc bộ trang kia
+  Object.keys(S.pageStates).forEach(n=>dirtyPages.add(+n));
+  uploadPagesToCloud();
+}
+
+async function togglePrint(){
+  if(PR.busy)return;if(!S.pages.length||!app.classList.contains('active')){showToast('Hãy mở đề trước');return;}
+  PR.busy=true;
+  try{
+    savePageState(S.currentPage);
+    if(!PR.on){
+      if(!PR.cache)PR.cache={pages:await prBuild(),states:{},cur:1};
+      PR.orig={pages:S.pages,states:S.pageStates,cur:S.currentPage};
+      await prSwap(PR.cache.pages,PR.cache.states,PR.cache.cur||1);PR.on=true;
+      showToast(`🖨️ Đã chuyển thành đề in: ${S.pages.length} trang. Bấm lại để về đề gốc`);
+    }else{
+      PR.cache.states=S.pageStates;PR.cache.cur=S.currentPage;
+      await prSwap(PR.orig.pages,PR.orig.states,PR.orig.cur);PR.on=false;showToast('📄 Đã về đề gốc');
+    }
+    document.getElementById('printBtn').classList.toggle('on',PR.on);
+  }catch(e){console.error(e);showToast('❌ '+e.message);}
+  finally{hideLoading();PR.busy=false;}
+}
+
+/* mở đề mới / tiếp tục phiên khác → bỏ bản đề in cũ */
+['loadMultiImages','loadPDFAsImages','resumeSession'].forEach(n=>{const f=window[n];if(!f)return;
+  window[n]=function(){PR.on=false;PR.cache=null;PR.orig=null;const b=document.getElementById('printBtn');if(b)b.classList.remove('on');return f.apply(this,arguments);};});
+
 </script>
 </body>
 </html>
