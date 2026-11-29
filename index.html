@@ -1550,7 +1550,7 @@ async function saveToCloud() {
         tc.getContext('2d').putImageData(st.penSnap, 0, 0);
         penDataURL = tc.toDataURL('image/png');
       }
-      pageStates[n] = { penDataURL, shapes: st.shapes || [], nextId: st.nextId || 1 };
+      pageStates[n] = { penDataURL, shapes: st.shapes || [], nextId: st.nextId || 1, by: CLIENT_ID, ts: Date.now() };
     }
 
     const data = {
@@ -1578,6 +1578,48 @@ async function saveToCloud() {
     _saving = false;
     if (_savePending) { _savePending = false; saveToCloud(); }
   }
+}
+
+/* ══════════════════════════════════════════════════
+   ĐỒNG BỘ TRỰC TIẾP giữa các máy cùng mã phiên
+   Máy nào lưu nét vẽ lên exam_drawings/<phiên>/p<n> (kèm dấu `by`) → máy kia nhận ngay và vẽ lại trang đó.
+   Trang đang có thay đổi chưa lưu ở máy này thì KHÔNG bị ghi đè; đang cầm bút thì chờ vẽ xong mới cập nhật.
+══════════════════════════════════════════════════ */
+const CLIENT_ID = Math.random().toString(36).slice(2, 10);
+let _liveRef = null, _liveSid = null, _liveReady = false, _liveToastAt = 0;
+function stopLiveSync() { try { if (_liveRef) _liveRef.off(); } catch (e) {} _liveRef = null; _liveSid = null; _liveReady = false; }
+function startLiveSync(sid) {
+  if (!db || !sid || _liveSid === sid) return;
+  stopLiveSync();
+  _liveSid = sid; _liveRef = db.ref(`exam_drawings/${sid}`);
+  const ref = _liveRef;
+  const onRemote = snap => {
+    if (!_liveReady) return;                       // bỏ qua đợt nạp ban đầu (đã tải lúc khôi phục)
+    const v = snap.val(); if (!v || v.by === CLIENT_ID) return;
+    const n = parseInt(String(snap.key).replace(/^p/, ''), 10);
+    if (!n || n > S.pages.length) return;
+    if (dirtyPages.has(n)) return;                 // máy này đang có nét chưa lưu → giữ của mình
+    applyRemotePage(n, v);
+  };
+  ref.once('value').then(() => {
+    if (_liveRef !== ref) return;
+    _liveReady = true;
+    ref.on('child_changed', onRemote);
+    ref.on('child_added', onRemote);
+  }).catch(e => console.warn('[LiveSync]', e));
+}
+async function applyRemotePage(n, v, tries = 0) {
+  const busy = S.isDrawing || LS.phase !== 'idle' || S.curStroke;
+  if (n === S.currentPage && busy) { if (tries < 40) setTimeout(() => applyRemotePage(n, v, tries + 1), 700); return; }
+  if (dirtyPages.has(n)) return;
+  const shapes = v.shapes ? (Array.isArray(v.shapes) ? v.shapes : Object.values(v.shapes)) : [];
+  S.pageStates[n] = { penDataURL: v.penDataURL || null, penSnap: null, shapes: shapes.filter(Boolean), nextId: v.nextId || 1 };
+  if (n === S.currentPage && app.classList.contains('active')) {
+    drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    await _restoreQuick(n);
+    S.history = []; S.histIdx = -1; saveHistory(); updateHistoryBtns();
+  }
+  if (Date.now() - _liveToastAt > 8000) { _liveToastAt = Date.now(); showToast('🔄 Đã cập nhật nét vẽ từ máy khác'); }
 }
 
 /* ══════════════════════════════════════════════════
@@ -1753,6 +1795,7 @@ async function resumeSession() {
       checkOrientation();
       updateSessionBadge(sid);
       refitSoon();
+      startLiveSync(sid);
       setCloudIndicator('saved');
       showToast(`✅ Đã khôi phục ${S.pages.length} trang!`);
 
@@ -2143,6 +2186,16 @@ function removeStagedFile(i){stagedFiles.splice(i,1);renderPreviewStrip();}
 async function startExam(){
   if(!stagedFiles.length)return;
   if(!window._currentSessionId)newSession();
+  else{   // phiên này đã có bài trên cloud (vd. vừa JOIN) → tạo phiên mới, KHÔNG ghi đè bài cũ
+    try{
+      const ex=await cloudLoad(window._currentSessionId,true);
+      if(ex&&ex.pages&&ex.pages.length){
+        newSession();
+        document.getElementById('resume-banner').classList.remove('show');
+        showToast('🆕 Phiên cũ đã có bài nên tạo phiên mới. Muốn vẽ chung thì bấm ▶ Tiếp tục.');
+      }
+    }catch(e){}
+  }
   showLoading('Đang đọc ảnh...');
   try{await loadMultiImages(stagedFiles);}
   catch(e){hideLoading();showToast('❌ Lỗi đọc ảnh: '+e.message);return;}
@@ -2211,6 +2264,7 @@ function showApp(){
   tryLockLandscape();requestFullscreen();checkOrientation();
   updateSessionBadge(window._currentSessionId);
   refitSoon();
+  startLiveSync(window._currentSessionId);
 }
 /* Fit nhiều lần vì fullscreen/xoay màn hình làm kích thước đổi sau đó */
 function refitSoon(){fitToArea();requestAnimationFrame(fitToArea);setTimeout(fitToArea,150);setTimeout(fitToArea,600);}
@@ -3253,6 +3307,7 @@ function clearShapeCanvas(){shapeCtx.clearRect(0,0,shapeCanvas.width,shapeCanvas
 function goHome(){
   if(!confirm('Về trang chủ? Bài làm sẽ được lưu lên cloud.'))return;
   saveToCloud();
+  stopLiveSync();
   S.pdfDoc=null;S.pages=[];S.pageStates=[];clearPenCanvas();clearShapeCanvas();
   bgCtx.clearRect(0,0,bgCanvas.width,bgCanvas.height);
   S.shapes=[];S.strokes=[];S.history=[];S.histIdx=-1;S.selectedId=null;
