@@ -2093,9 +2093,17 @@ function zoomStep(dir){
 /* Cuộn chuột (hoặc pinch trên touchpad) → phóng to / thu nhỏ quanh vị trí con trỏ */
 canvasArea.addEventListener('wheel',e=>{
   e.preventDefault();                                   // chặn trang bị cuộn / trình duyệt zoom cả trang
-  let dy=e.deltaY;
-  if(e.deltaMode===1)dy*=16;else if(e.deltaMode===2)dy*=canvasArea.clientHeight;   // dòng/trang → pixel
-  const k=e.ctrlKey?0.01:0.0015;                        // touchpad pinch (ctrl+wheel) cần hệ số lớn hơn
+  let dx=e.deltaX,dy=e.deltaY;
+  if(e.deltaMode===1){dx*=16;dy*=16;}else if(e.deltaMode===2){dx*=canvasArea.clientWidth;dy*=canvasArea.clientHeight;}   // dòng/trang → pixel
+  const tp=(typeof TP!=='undefined'&&TP.on);
+  if(tp){
+    TP.lastWheel=performance.now();
+    tpUp();                                             // chạm 2 ngón trên touchpad → tự ngắt nét đang vẽ
+  }
+  if(tp&&!e.ctrlKey){                                   // vuốt 2 ngón = kéo trang (giống cảm ứng điện thoại)
+    S.panX-=dx;S.panY-=dy;applyTransform();return;
+  }
+  const k=e.ctrlKey?0.01:0.0015;                        // chụm 2 ngón (pinch = ctrl+wheel) → phóng to / thu nhỏ
   const ns=Math.max(0.1,Math.min(8,S.scale*Math.exp(-dy*k)));
   if(ns===S.scale)return;
   const r=canvasArea.getBoundingClientRect();
@@ -2671,7 +2679,7 @@ function _renderShapes(){
 ══════════════════════════════════════════════════ */
 /* Chế độ TOUCHPAD: tay trái GIỮ phím Space (hoặc Shift) = bút đang đặt xuống → tay phải di ngón trên touchpad để viết.
    Nhả phím = nhấc bút (di chuyển sang chỗ khác không để lại nét). Giữ nút touchpad cũng vẽ được như chuột. */
-const TP={on:false,down:false,src:'',cx:0,cy:0,t:null};
+const TP={on:false,down:false,src:'',cx:0,cy:0,t:null,keyHeld:false,lastWheel:0};
 
 try{TP.on=localStorage.getItem('examdraw_touchpad')==='1';}catch(_){}
 function tpDown(cx,cy,src){if(TP.down)return;TP.down=true;TP.src=src||'mouse';const p=toCanvas(cx,cy);onDown(p.x,p.y,cx,cy);hitCanvas.classList.add('tp-down');}
@@ -2681,7 +2689,7 @@ function toggleTouchpad(){
   TP.on=!TP.on;tpUp();
   try{localStorage.setItem('examdraw_touchpad',TP.on?'1':'0');}catch(_){}
   updateTouchpadBtn();
-  if(TP.on){showHint('move','💻 Touchpad: tay trái GIỮ Space (hoặc Shift) + tay phải di ngón trên touchpad để viết • nhả phím = nhấc bút');setTimeout(hideHint,4500);}
+  if(TP.on){showHint('move','💻 Touchpad: giữ Space/Shift + di 1 ngón để viết • vuốt 2 ngón = kéo trang • chụm 2 ngón = zoom');setTimeout(hideHint,4500);}
   else{showHint('move','🖱 Đã tắt chế độ touchpad: giữ chuột để vẽ');setTimeout(hideHint,2500);}
 }
 /* đổi công cụ giữa chừng thì nhấc bút trước */
@@ -2699,6 +2707,7 @@ hitCanvas.addEventListener('mousemove',e=>{
   if(TP.on){
     if(!TP.down){
       if(e.buttons&1)tpDown(e.clientX,e.clientY,'mouse');            // đang giữ nút → vẽ ngay
+      else if(TP.keyHeld&&performance.now()-TP.lastWheel>150)tpDown(e.clientX,e.clientY,'key');   // vẫn giữ Space sau khi kéo trang → viết tiếp
     }
   }
   const p=toCanvas(e.clientX,e.clientY);onMove(p.x,p.y,e.clientX,e.clientY);
@@ -2706,16 +2715,20 @@ hitCanvas.addEventListener('mousemove',e=>{
 hitCanvas.addEventListener('mouseup',()=>{if(TP.on){tpUp();return;}onUp();});
 hitCanvas.addEventListener('mouseleave',()=>{if(TP.on){tpUp();return;}onUp();});
 window.addEventListener('mouseup',e=>{if(TP.on&&e.button===0)tpUp();});
-window.addEventListener('blur',()=>tpUp());
+window.addEventListener('blur',()=>{TP.keyHeld=false;tpUp();});
 /* Giữ Space hoặc Shift = vẽ, nhả = dừng (chỉ khi bật touchpad, không đang gõ chữ) */
 const TP_KEYS=['Space','ShiftLeft','ShiftRight'];
 document.addEventListener('keydown',e=>{
   if(!TP.on||!TP_KEYS.includes(e.code))return;
   if(/INPUT|TEXTAREA|SELECT|BUTTON/.test((document.activeElement||{}).tagName||''))return;
   e.preventDefault();
-  if(!e.repeat)tpDown(TP.cx,TP.cy,'key');
+  if(!e.repeat){TP.keyHeld=true;tpDown(TP.cx,TP.cy,'key');}
 });
-document.addEventListener('keyup',e=>{if(TP.on&&TP_KEYS.includes(e.code)&&TP.src==='key'){e.preventDefault();tpUp();}});
+document.addEventListener('keyup',e=>{
+  if(!TP_KEYS.includes(e.code))return;
+  TP.keyHeld=false;
+  if(TP.on&&TP.src==='key'){e.preventDefault();tpUp();}
+});
 
 /* Giữ chuột PHẢI + kéo:
    • bắt đầu trên một nét / hình tròn → kéo ĐÚNG nét đó (các nét khác, dù sát nhau, đứng yên), thả chuột là đặt xuống
