@@ -2285,21 +2285,35 @@ uploadZone.addEventListener('dragleave',()=>uploadZone.classList.remove('drag-ov
 uploadZone.addEventListener('drop',e=>{e.preventDefault();uploadZone.classList.remove('drag-over');if(e.dataTransfer.files.length)handleFileSelect(Array.from(e.dataTransfer.files));});
 fileInput.addEventListener('change',e=>{if(e.target.files.length)handleFileSelect(Array.from(e.target.files));});
 
+function isPdfFile(f){return f.type==='application/pdf'||/\.pdf$/i.test(f.name||'');}
 function handleFileSelect(files){
-  const pdfs=files.filter(f=>f.type==='application/pdf'||f.name.toLowerCase().endsWith('.pdf'));
-  const imgs=files.filter(f=>f.type.startsWith('image/'));
-  if(pdfs.length>0){stagedFiles=[];loadAndStartPDF(pdfs[0]);return;}
-  if(imgs.length>0){stagedFiles=[...stagedFiles,...imgs].slice(0,20);renderPreviewStrip();}
+  const ok=files.filter(f=>isPdfFile(f)||(f.type||'').startsWith('image/'));
+  if(!ok.length)return;
+  /* chỉ đúng 1 file PDF và chưa chọn gì khác → vào thẳng như cũ */
+  if(ok.length===1&&isPdfFile(ok[0])&&!stagedFiles.length){loadAndStartPDF(ok[0]);return;}
+  /* nhiều file (PDF và/hoặc ảnh): xếp theo tên (số tự nhiên: 2 trước 10) rồi gom hết, KHÔNG bỏ file nào */
+  if(ok.length>1)ok.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  stagedFiles=[...stagedFiles,...ok].slice(0,20);
+  renderPreviewStrip();
 }
 function renderPreviewStrip(){
   const strip=document.getElementById('preview-strip'),list=document.getElementById('preview-list'),
     count=document.getElementById('preview-count'),startB=document.getElementById('start-btn');
   if(!stagedFiles.length){strip.classList.remove('has-files');startB.style.display='none';return;}
-  strip.classList.add('has-files');count.textContent=`${stagedFiles.length} ảnh`;startB.style.display='';
+  strip.classList.add('has-files');count.textContent=`${stagedFiles.length} tệp`;startB.style.display='';
   list.innerHTML='';
   stagedFiles.forEach((f,i)=>{
-    const url=URL.createObjectURL(f),div=document.createElement('div');div.className='preview-thumb';
-    div.innerHTML=`<img src="${url}"><span class="pn">${i+1}</span><button class="px-btn" onclick="removeStagedFile(${i})">×</button>`;
+    const div=document.createElement('div');div.className='preview-thumb';
+    if(isPdfFile(f)){
+      const t=document.createElement('div');
+      t.style.cssText='width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#1c2330;color:#ff8a8a;font:700 13px sans-serif;border-radius:inherit;overflow:hidden;padding:2px;box-sizing:border-box';
+      const n=document.createElement('span');n.style.cssText='font:500 9px sans-serif;color:#9fb0c8;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';n.textContent=f.name;
+      t.textContent='PDF';t.appendChild(n);div.appendChild(t);
+      div.insertAdjacentHTML('beforeend',`<span class="pn">${i+1}</span><button class="px-btn" onclick="removeStagedFile(${i})">×</button>`);
+    }else{
+      const url=URL.createObjectURL(f);
+      div.innerHTML=`<img src="${url}"><span class="pn">${i+1}</span><button class="px-btn" onclick="removeStagedFile(${i})">×</button>`;
+    }
     list.appendChild(div);
   });
 }
@@ -2318,9 +2332,9 @@ async function startExam(){
       }
     }catch(e){}
   }
-  showLoading('Đang đọc ảnh...');
+  showLoading('Đang đọc tệp...');
   try{await loadMultiImages(stagedFiles);}
-  catch(e){hideLoading();showToast('❌ Lỗi đọc ảnh: '+e.message);return;}
+  catch(e){console.error(e);hideLoading();showToast('❌ Lỗi đọc tệp: '+e.message);return;}
   showApp();hideLoading();
   uploadPagesToCloud();      // chạy nền, không chặn màn hình
 }
@@ -2361,16 +2375,7 @@ async function uploadPagesToCloud(){
 }
 
 /* PDF → chuyển từng trang thành ảnh để lưu cloud được (mở lại ở máy khác không cần upload lại) */
-async function loadPDFAsImages(file){
-  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,total=Math.min(pdf.numPages,60);
-  if(pdf.numPages>60)showToast('⚠️ PDF rất dài, chỉ lấy 60 trang đầu');
-  const items=[];
-  for(let i=1;i<=total;i++){showLoading(`Đang đọc PDF ${i}/${total}...`);
-    const page=await pdf.getPage(i),v1=page.getViewport({scale:1});
-    items.push({w:v1.width,h:v1.height,draw:async(cx,y,W,h)=>{cx.translate(0,y);await page.render({canvasContext:cx,viewport:page.getViewport({scale:W/v1.width})}).promise;}});}
-  await applyLongPage(await buildLongPage(items));   // TẤT CẢ trang PDF nối dọc thành 1 nền dài
-}
+async function loadPDFAsImages(file){await loadMultiImages([file]);}
 
 async function loadAndStartPDF(file){
   if(!window._currentSessionId)newSession();
@@ -2421,12 +2426,27 @@ async function applyLongPage(page){
   S.mode='images';S.pages=[page];S.pageStates={};S.pdfDoc=null;dirtyPages.clear();
   S.currentPage=1;updatePageNav();await renderImagePage(1);initPageState(1);}
 function loadImgEl(url){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('Không đọc được ảnh'));i.src=url;});}
+const PDF_MAX_PAGES=60;   // tổng số trang PDF tối đa cho 1 lần nạp
 async function loadMultiImages(files){
-  const items=[];
-  for(const f of files){showLoading(`Đang đọc ảnh ${items.length+1}/${files.length}...`);
-    const url=await fileToDataURL(f),d=await getImageDimensions(url);
-    items.push({w:d.w,h:d.h,draw:async(cx,y,W,h)=>{const im=await loadImgEl(url);cx.drawImage(im,0,y,W,h);}});}
-  await applyLongPage(await buildLongPage(items));
+  const items=[];let pdfPages=0,cut=false;
+  for(let fi=0;fi<files.length;fi++){const f=files[fi];
+    if(isPdfFile(f)){
+      pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+      for(let i=1;i<=pdf.numPages;i++){
+        if(pdfPages>=PDF_MAX_PAGES){cut=true;break;}
+        showLoading(`Đang đọc PDF ${fi+1}/${files.length} · trang ${i}/${pdf.numPages}...`);
+        const page=await pdf.getPage(i),v1=page.getViewport({scale:1});
+        items.push({w:v1.width,h:v1.height,draw:async(cx,y,W,h)=>{cx.translate(0,y);await page.render({canvasContext:cx,viewport:page.getViewport({scale:W/v1.width})}).promise;}});
+        pdfPages++;}
+    }else{
+      showLoading(`Đang đọc ảnh ${fi+1}/${files.length}...`);
+      const url=await fileToDataURL(f),d=await getImageDimensions(url);
+      items.push({w:d.w,h:d.h,draw:async(cx,y,W,h)=>{const im=await loadImgEl(url);cx.drawImage(im,0,y,W,h);}});}
+  }
+  if(!items.length)throw new Error('Không có trang nào đọc được');
+  await applyLongPage(await buildLongPage(items));   // TẤT CẢ trang (mọi PDF + ảnh) nối dọc thành 1 nền dài
+  if(cut)showToast(`⚠️ Chỉ lấy ${PDF_MAX_PAGES} trang PDF đầu (quá dài)`);
 }
 function fileToDataURL(f){return new Promise((r,j)=>{const rd=new FileReader();rd.onload=()=>r(rd.result);rd.onerror=j;rd.readAsDataURL(f);});}
 function getImageDimensions(url){return new Promise((r)=>{const i=new Image();i.onload=()=>r({w:i.width,h:i.height});i.onerror=()=>r({w:800,h:600});i.src=url;});}
