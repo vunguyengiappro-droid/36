@@ -40,6 +40,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   background:var(--bg);
   display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:14px;padding:20px;overflow-y:auto;}
+#home-bg-video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;
+  opacity:.5;pointer-events:none;background:var(--bg);}
 #upload-screen::before{content:'';position:fixed;inset:0;z-index:-1;
   background-image:linear-gradient(rgba(0,229,255,.03) 1px,transparent 1px),
     linear-gradient(90deg,rgba(0,229,255,.03) 1px,transparent 1px);
@@ -425,7 +427,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 
 /* ── Trang chủ gộp gọn ── */
 #upload-screen{justify-content:flex-start;gap:12px;padding:24px 20px}
-#upload-screen>:first-child{margin-top:auto}
+#upload-screen>.upload-logo{margin-top:auto}
 #upload-screen>:last-child{margin-bottom:auto}
 .upload-zone{padding:22px 20px;gap:8px}
 .upload-icon{font-size:32px}
@@ -559,6 +561,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 </div>
 
 <div id="upload-screen">
+  <video id="home-bg-video" autoplay muted loop playsinline webkit-playsinline preload="auto" disablepictureinpicture>
+    <source src="bjdawz.mp4.mp4" type="video/mp4">
+    <source src="bjdawz.mp4" type="video/mp4">
+    <source src="https://files.catbox.moe/bjdawz.mp4" type="video/mp4">
+  </video>
   <div class="upload-logo">✏ EXAMDRAW</div>
   <div>
     <div class="upload-title">Làm bài thi trực tiếp</div>
@@ -874,7 +881,11 @@ let db = null, auth = null;
 try {
   firebase.initializeApp(firebaseConfig);
   db = firebase.database();
-  try { auth = firebase.auth(); } catch (e) { console.warn('[Firebase Auth]', e); }
+  try {
+    auth = firebase.auth();
+    // Lưu phiên đăng nhập lâu dài trên máy này: đăng nhập 1 lần, lần sau bấm logo 5 lần là vào thẳng
+    auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(e => console.warn('[Auth persistence]', e));
+  } catch (e) { console.warn('[Firebase Auth]', e); }
   try { firebase.analytics(); } catch (e) { /* analytics không chạy trên file:// hoặc bị chặn — bỏ qua */ }
 } catch (e) {
   console.error('[Firebase init]', e);
@@ -1531,6 +1542,16 @@ const LS = { phase:'idle', path:[], el:null, ox:0, oy:0, x:0, y:0, w:0, h:0, dra
 const canvasArea  = document.getElementById('canvas-area');
 const app         = document.getElementById('app');
 const uploadScreen= document.getElementById('upload-screen');
+(function(){
+  const v=document.getElementById('home-bg-video'); if(!v) return;
+  v.muted=true; v.loop=true;
+  const go=()=>{ if(uploadScreen.style.display!=='none'){ const p=v.play(); if(p&&p.catch)p.catch(()=>{}); } };
+  go();
+  ['touchstart','click','pointerdown'].forEach(ev=>document.addEventListener(ev,go,{once:true,passive:true}));
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) go(); });
+  v.addEventListener('ended',()=>{ v.currentTime=0; go(); });
+  v.addEventListener('error',()=>console.warn('[Video nền] không tải được'));
+})();
 const pageNav     = document.getElementById('page-nav');
 const modeHint    = document.getElementById('mode-hint');
 
@@ -3161,7 +3182,7 @@ function formatTimeAgo(date){
 /* ══════════════════════════════════════════════════
    TRANG QUẢN TRỊ — xem dữ liệu máy khác đã gửi lên server
    Mở: bấm logo "EXAMDRAW" 5 lần liên tiếp (hoặc thêm #admin vào địa chỉ trang)
-   Đăng nhập bằng tài khoản Firebase có UID = ADMIN_UID (Google hoặc email/mật khẩu)
+   Đăng nhập bằng tài khoản Firebase có UID = ADMIN_UID (Google hoặc email/mật khẩu). Đăng nhập 1 lần được lưu lại (LOCAL), lần sau bấm 5 lần là vào thẳng; chỉ mất khi bấm Thoát quản trị
 ══════════════════════════════════════════════════ */
 const ADMIN_UID = 'iuvJar8y9GN2s5IrduLasqEG7a13';   // ID quản trị (Firebase Authentication UID) — Rules cũng chỉ cho UID này đọc toàn bộ exam_devices
 let _admData = [];
@@ -3180,6 +3201,7 @@ async function openAdmin() {
     adminRefresh();
   } else {
     document.getElementById('adl-msg').textContent = u ? ('Đang đăng nhập bằng tài khoản không phải quản trị (' + (u.email || u.uid) + ')') : '';
+    try { const em = localStorage.getItem('examdraw_admin_email'); const el = document.getElementById('adl-email'); if (em && el && !el.value) el.value = em; } catch (e) {}
     document.getElementById('admin-login').classList.add('open');
   }
 }
@@ -3199,12 +3221,19 @@ async function adminLoginEmail() {
   const email = document.getElementById('adl-email').value.trim(), pw = document.getElementById('adl-pw').value;
   if (!email || !pw) { document.getElementById('adl-msg').textContent = 'Nhập email và mật khẩu'; return; }
   document.getElementById('adl-msg').textContent = 'Đang đăng nhập...';
-  try { await _adminAfterSignIn(await auth.signInWithEmailAndPassword(email, pw)); }
+  try {
+    try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
+    try { localStorage.setItem('examdraw_admin_email', email); } catch (e) {}
+    await _adminAfterSignIn(await auth.signInWithEmailAndPassword(email, pw));
+  }
   catch (e) { document.getElementById('adl-msg').textContent = '❌ ' + (e.code || e.message); }
 }
 async function adminLoginGoogle() {
   document.getElementById('adl-msg').textContent = 'Đang mở cửa sổ Google...';
-  try { await _adminAfterSignIn(await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())); }
+  try {
+    try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
+    await _adminAfterSignIn(await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()));
+  }
   catch (e) { document.getElementById('adl-msg').textContent = '❌ ' + (e.code || e.message); }
 }
 async function adminLogout() {
