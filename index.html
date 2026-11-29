@@ -526,10 +526,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 .hp-item{padding:6px 8px}
 
 /* ── Trang quản trị ── */
-#admin-modal,#admin-viewer{display:none;position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.8);
+#admin-modal,#admin-viewer,#admin-trash{display:none;position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.8);
   backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:12px}
 #admin-viewer{z-index:1150}
-#admin-modal.open,#admin-viewer.open{display:flex}
+#admin-trash{z-index:1120}
+#admin-modal.open,#admin-viewer.open,#admin-trash.open{display:flex}
 .adm-box{background:var(--surface);border:1px solid var(--border);border-radius:14px;width:100%;max-width:720px;
   max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:14px;overflow:hidden}
 .adm-box.wide{max-width:900px}
@@ -547,7 +548,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 .adm-stat span{font-size:10px;color:var(--muted)}
 #adm-search{background:var(--surface2);border:1px solid var(--border);border-radius:7px;color:var(--text);
   font-size:12px;padding:7px 10px;outline:none;font-family:var(--mono)}
-#adm-list{overflow-y:auto;display:flex;flex-direction:column;gap:7px;min-height:80px}
+#adm-list,#tr-list{overflow-y:auto;display:flex;flex-direction:column;gap:7px;min-height:80px}
+.adm-trash-note{font-size:10px;color:var(--muted);line-height:1.5}
+.adm-sess-id.trash{color:var(--orange)}
+.adm-btn.ok{color:var(--green)}
 .adm-empty{font-size:12px;color:var(--muted);text-align:center;padding:18px 0}
 .adm-dev{background:var(--surface2);border:1px solid var(--border);border-radius:10px;overflow:hidden}
 .adm-dev>summary{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;list-style:none;flex-wrap:wrap}
@@ -872,6 +876,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     <div class="adm-head">
       <div class="adm-title">🔐 QUẢN TRỊ <small id="adm-sub"></small></div>
       <div class="adm-head-btns">
+        <button class="adm-btn" id="adm-trash-btn" onclick="openTrash()">🗑 Thùng rác (0)</button>
         <button class="adm-btn" onclick="adminRefresh()">⟳ Tải lại</button>
         <button class="adm-btn" onclick="adminLogout()">Thoát</button>
       </div>
@@ -879,6 +884,20 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     <div id="adm-stats"></div>
     <input id="adm-search" type="text" placeholder="Tìm mã máy / mã phiên..." oninput="adminRender()">
     <div id="adm-list"><div class="adm-empty">Đang tải...</div></div>
+  </div>
+</div>
+
+<div id="admin-trash">
+  <div class="adm-box">
+    <div class="adm-head">
+      <div class="adm-title">🗑 THÙNG RÁC <small id="tr-sub"></small></div>
+      <div class="adm-head-btns">
+        <button class="adm-btn danger" onclick="trashEmpty()">Dọn sạch</button>
+        <button class="adm-btn" onclick="closeTrash()">✕ Đóng</button>
+      </div>
+    </div>
+    <div class="adm-trash-note">Phiên bị xóa ở trang quản trị nằm ở đây. Khôi phục sẽ trả lại đủ ảnh đề, nét vẽ và thư viện. "Xóa vĩnh viễn" hoặc "Dọn sạch" thì mất hẳn khỏi Firebase.</div>
+    <div id="tr-list"><div class="adm-empty">Đang tải...</div></div>
   </div>
 </div>
 
@@ -3322,6 +3341,7 @@ async function adminLoginGoogle() {
 }
 async function adminLogout() {
   document.getElementById('admin-modal').classList.remove('open');
+  closeTrash();
   try { await auth.signOut(); } catch (e) {}
   showToast('Đã thoát quản trị');
 }
@@ -3370,7 +3390,7 @@ async function adminLoad() {
 async function adminRefresh() {
   const list = document.getElementById('adm-list');
   list.innerHTML = '<div class="adm-empty">Đang tải dữ liệu từ server...</div>';
-  try { _admData = await adminLoad(); adminRender(); }
+  try { _admData = await adminLoad(); adminRender(); trashLoad().then(trashRender).catch(() => {}); }
   catch (e) { list.innerHTML = '<div class="adm-empty">❌ Không tải được: ' + admEsc(e.message || e) + '</div>'; }
 }
 function adminRender() {
@@ -3415,18 +3435,110 @@ function adminRender() {
   }).join('');
 }
 
+/* ══════════════ THÙNG RÁC (xóa mềm) ══════════════
+   Xóa ở quản trị = CHUYỂN sang exam_trash rồi mới gỡ bản gốc (chép xong, không lỗi mới xóa).
+   exam_trash/index/<phiên>  : thông tin nhẹ để liệt kê (máy, giờ xóa, thống kê phiên)
+   exam_trash/data/<phiên>/* : sessions | drawings | bg_images | gallery (ghi từng phần, tránh vượt giới hạn 16MB/lần ghi) */
+const TRASH_NODES = [['sessions', 'exam_sessions'], ['drawings', 'exam_drawings'], ['bg_images', 'exam_bg_images'], ['gallery', 'exam_gallery']];
+let _trash = [];
+
 async function adminDelete(dev, sid) {
-  if (!confirm(`Xóa phiên "${sid}" của máy ${dev} khỏi server?\nKhông thể hoàn tác.`)) return;
-  showLoading('Đang xóa...');
+  if (!confirm(`Chuyển phiên "${sid}" của máy ${dev} vào thùng rác?\nBạn có thể khôi phục lại trong Thùng rác.`)) return;
+  showLoading('Đang chuyển vào thùng rác...');
   try {
+    const snaps = await Promise.all([...TRASH_NODES.map(([, path]) => db.ref(`${path}/${sid}`).get()), db.ref(`exam_devices/${dev}/${sid}`).get()]);
+    const devMeta = snaps[TRASH_NODES.length].val() || {};
+    try {
+      // 1. chép sang thùng rác (từng phần)
+      for (let i = 0; i < TRASH_NODES.length; i++) {
+        if (snaps[i].exists()) await db.ref(`exam_trash/data/${sid}/${TRASH_NODES[i][0]}`).set(snaps[i].val());
+      }
+      await db.ref(`exam_trash/index/${sid}`).set({ dev, deleted_at: Date.now(), devMeta });
+    } catch (e) {
+      db.ref(`exam_trash/data/${sid}`).remove().catch(() => {});   // chép lỗi → dọn phần chép dở, KHÔNG đụng bản gốc
+      throw e;
+    }
+    // 2. chép xong mới gỡ bản gốc
     await Promise.all([
-      db.ref(`exam_sessions/${sid}`).remove(), db.ref(`exam_drawings/${sid}`).remove(),
-      db.ref(`exam_bg_images/${sid}`).remove(), db.ref(`exam_gallery/${sid}`).remove(),
+      ...TRASH_NODES.map(([, path]) => db.ref(`${path}/${sid}`).remove()),
       db.ref(`exam_devices/${dev}/${sid}`).remove()
     ]);
-    showToast('✅ Đã xóa ' + sid);
-  } catch (e) { showToast('❌ Lỗi xóa: ' + (e.message || e)); }
+    showToast('🗑 Đã chuyển ' + sid + ' vào thùng rác');
+  } catch (e) { showToast('❌ Lỗi: ' + (e.message || e)); console.error('[adminDelete]', e); }
   hideLoading(); adminRefresh();
+}
+
+async function trashLoad() {
+  const snap = await withTimeout(db.ref('exam_trash/index').get(), 20000);
+  const arr = [];
+  snap.forEach(c => { const v = c.val() || {}; arr.push({ id: c.key, dev: v.dev || '?', deleted_at: v.deleted_at || 0, devMeta: v.devMeta || {} }); });
+  arr.sort((a, b) => b.deleted_at - a.deleted_at);
+  _trash = arr;
+  return arr;
+}
+function trashRender() {
+  const btn = document.getElementById('adm-trash-btn');
+  if (btn) btn.textContent = `🗑 Thùng rác (${_trash.length})`;
+  const list = document.getElementById('tr-list'); if (!list) return;
+  document.getElementById('tr-sub').textContent = _trash.length + ' phiên';
+  if (!_trash.length) { list.innerHTML = '<div class="adm-empty">Thùng rác trống</div>'; return; }
+  list.innerHTML = _trash.map(t => {
+    const m = t.devMeta || {};
+    return `<div class="adm-sess">
+      <span class="adm-sess-id trash">${admEsc(t.id)}</span>
+      <span class="adm-sess-meta">Máy: ${admEsc(t.dev)}<br>Xóa lúc: ${admFmt(t.deleted_at)} (${admAgo(t.deleted_at)})<br>
+        ${m.pages || 0} trang • ${m.saves || 0} lần lưu • lưu cuối: ${admFmt(m.updated_at)}</span>
+      <button class="adm-btn ok" onclick="trashRestore('${t.id}')">↩ Khôi phục</button>
+      <button class="adm-btn danger" onclick="trashPurge('${t.id}')">❌ Xóa vĩnh viễn</button>
+    </div>`;
+  }).join('');
+}
+async function openTrash() {
+  document.getElementById('admin-trash').classList.add('open');
+  document.getElementById('tr-list').innerHTML = '<div class="adm-empty">Đang tải...</div>';
+  try { await trashLoad(); trashRender(); }
+  catch (e) { document.getElementById('tr-list').innerHTML = '<div class="adm-empty">❌ Không tải được: ' + admEsc(e.message || e) + '</div>'; }
+}
+function closeTrash() { const el = document.getElementById('admin-trash'); if (el) el.classList.remove('open'); }
+
+async function trashRestore(sid) {
+  const t = _trash.find(x => x.id === sid); if (!t) return;
+  showLoading('Đang khôi phục...');
+  try {
+    const exist = await db.ref(`exam_sessions/${sid}`).get();
+    if (exist.exists() && !confirm(`Phiên "${sid}" đang tồn tại trên server. Khôi phục sẽ GHI ĐÈ lên bản hiện tại. Tiếp tục?`)) { hideLoading(); return; }
+    const snap = await db.ref(`exam_trash/data/${sid}`).get();
+    const data = snap.val() || {};
+    for (const [key, path] of TRASH_NODES) {
+      if (data[key] !== undefined && data[key] !== null) await db.ref(`${path}/${sid}`).set(data[key]);
+    }
+    const meta = Object.keys(t.devMeta || {}).length ? t.devMeta : { updated_at: Date.now() };
+    await db.ref(`exam_devices/${t.dev}/${sid}`).set(meta);
+    await Promise.all([db.ref(`exam_trash/data/${sid}`).remove(), db.ref(`exam_trash/index/${sid}`).remove()]);
+    showToast('↩ Đã khôi phục ' + sid);
+  } catch (e) { showToast('❌ Lỗi khôi phục: ' + (e.message || e)); console.error('[trashRestore]', e); }
+  hideLoading();
+  try { await trashLoad(); trashRender(); } catch (e) {}
+  adminRefresh();
+}
+async function trashPurge(sid) {
+  if (!confirm(`Xóa VĨNH VIỄN phiên "${sid}" khỏi Firebase?\nKhông thể hoàn tác.`)) return;
+  showLoading('Đang xóa vĩnh viễn...');
+  try {
+    await Promise.all([db.ref(`exam_trash/data/${sid}`).remove(), db.ref(`exam_trash/index/${sid}`).remove()]);
+    showToast('✅ Đã xóa vĩnh viễn ' + sid);
+  } catch (e) { showToast('❌ Lỗi xóa: ' + (e.message || e)); }
+  hideLoading();
+  try { await trashLoad(); trashRender(); } catch (e) {}
+}
+async function trashEmpty() {
+  if (!_trash.length) { showToast('Thùng rác đang trống'); return; }
+  if (!confirm(`Dọn sạch thùng rác (${_trash.length} phiên)?\nTất cả sẽ bị xóa VĨNH VIỄN khỏi Firebase.`)) return;
+  showLoading('Đang dọn thùng rác...');
+  try { await db.ref('exam_trash').remove(); showToast('✅ Đã dọn sạch thùng rác'); }
+  catch (e) { showToast('❌ Lỗi: ' + (e.message || e)); }
+  hideLoading();
+  try { await trashLoad(); trashRender(); } catch (e) {}
 }
 
 /* Xem lại bài (chỉ đọc, không đụng vào phiên đang làm của bạn) */
@@ -3481,7 +3593,7 @@ document.addEventListener('keydown',e=>{
     if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();lassoDelete();return;}
     if(e.key==='Enter'||e.key==='Escape'){commitLasso();return;}
   }
-  if(e.key==='Escape'){closeLightbox();closeGallery();closeShareModal();closeConfirm();closeAdminViewer();}
+  if(e.key==='Escape'){closeLightbox();closeGallery();closeShareModal();closeConfirm();closeAdminViewer();closeTrash();}
   if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();e.shiftKey?redo():undo();}
 });
 
