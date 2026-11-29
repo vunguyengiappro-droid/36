@@ -3809,11 +3809,14 @@ function prSelect(o,el){
   d.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();prDelete(o);});
   el.append(h,d);}
 function prDelete(o){const pg=S.pages[S.currentPage-1];pg.objs.splice(pg.objs.indexOf(o),1);PE.dirty=true;prShow();}
+/* chuột phải: gần mép khối = DỜI, bên trong khối chữ = BÔI ĐEN, góc dưới phải = to/nhỏ */
+function prZone(o,p){if(o.k!=='t')return 'mv';const b=Math.max(6,Math.min(14/S.scale,Math.min(o.w,o.h)/3));
+  return(p.x-o.x<b||o.x+o.w-p.x<b||p.y-o.y<b||o.y+o.h-p.y<b)?'mv':'sel';}
 function prStartDrag(o,el,mode,cx,cy,right){const p=toCanvas(cx,cy);
   PE.drag={mode,o,el,right,moved:false,cx,cy,px:p.x,py:p.y,x:o.x,y:o.y,w:o.w,h:o.h,fs:o.fs};}
 function prDown(e,o,el,mode){if(e.button!==0&&e.button!==2)return;e.stopPropagation();e.preventDefault();hideCtxMenu&&hideCtxMenu();
   if(PE.sel!==o)prSelect(o,el);
-  if(PE.split&&o.k==='t'&&mode==='mv'){prClearHL();const a=prWordAt(o,toCanvas(e.clientX,e.clientY));PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);return;}
+  if(o.k==='t'&&mode==='mv'&&(PE.split||(e.button===2&&prZone(o,toCanvas(e.clientX,e.clientY))==='sel'))){prClearHL();const a=prWordAt(o,toCanvas(e.clientX,e.clientY));PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);return;}
   prStartDrag(o,el,mode,e.clientX,e.clientY,e.button===2);}
 function prMove(e){const d=PE.drag;if(!d)return;e.preventDefault();const p=toCanvas(e.clientX,e.clientY),o=d.o;
   if(d.mode==='sel'){d.b=prWordAt(o,p);prHL(d.el,o,d.a,d.b);return;}
@@ -3824,7 +3827,7 @@ function prMove(e){const d=PE.drag;if(!d)return;e.preventDefault();const p=toCan
   PE.dirty=true;}
 function prUp(e){const d=PE.drag;PE.drag=null;if(!d)return;
   if(d.mode==='sel'){PE.range={o:d.o,el:d.el,a:Math.min(d.a,d.b),b:Math.max(d.a,d.b)};
-    prMenu(e.clientX,e.clientY,[['✂️ Tách ra',prDoSplit],['✕ Bỏ chọn',prClearHL]]);return;}
+    prMenu(e.clientX,e.clientY,[['✂️ Tách ra',prDoSplit],['✕ Bỏ chọn',()=>{prClearHL();if(PE.auto){PE.auto=false;prEditOff();}}]]);return;}
   if(d.right&&!d.moved){PE.auto=false;prObjMenu(d.o,e.clientX,e.clientY);return;}
   if(PE.auto&&d.moved){PE.auto=false;prEditOff();}}
 
@@ -3844,7 +3847,7 @@ function prDoSplit(){const R=PE.range;if(!R)return;const o=R.o,pg=S.pages[S.curr
   const p=prMeasure({k:'t',x:0,y:0,w:Math.min(o.w,sum+4),fs:o.fs,text:prJoin(sel)});
   p.x=Math.max(2,Math.min(o.x+PX.gap,PP.W-p.w-4));p.y=Math.max(2,Math.min(o.y+(r+1)*o.lh,PP.H-p.h-6));
   pg.objs.push(p);PE.dirty=true;setSplit(false);prShow();prSelect(p,prElOf(p));
-  showToast('✂️ Đã tách phần bôi đen thành khối riêng — kéo đi chỗ khác nhé');}
+  showToast('✂️ Đã tách phần bôi đen thành khối riêng — giữ chuột phải ở MÉP khối rồi kéo đi chỗ khác');if(PE.auto){PE.auto=false;prEditOff();}}
 function setSplit(on){PE.split=on;if(PE.layer)PE.layer.classList.toggle('split',on);const b=document.getElementById('prSplitBtn');if(b)b.classList.toggle('on',on);if(!on)prClearHL();}
 function prSplitToggle(){if(!PR.on){showToast('Hãy bật ĐỀ IN trước');return;}if(!PE.on)prEditOn(true);setSplit(!PE.split);
   if(PE.split)showToast('✂️ Vuốt lên chữ để bôi đen → nhả tay → bấm “Tách ra”');}
@@ -3870,7 +3873,8 @@ canvasArea.addEventListener('mousedown',e=>{
     const corner=Math.abs(p.x-(o.x+o.w))<=z&&Math.abs(p.y-(o.y+o.h))<=z,inside=p.x>=o.x&&p.x<=o.x+o.w&&p.y>=o.y&&p.y<=o.y+o.h;
     if(!corner&&!inside)continue;
     e.preventDefault();e.stopPropagation();PM.skip=true;prEditOn(true);PE.auto=true;
-    const el=prElOf(o);prSelect(o,el);prStartDrag(o,el,corner?'rs':'mv',e.clientX,e.clientY,true);return;}
+    const el=prElOf(o),zz=corner?'rs':prZone(o,p);prSelect(o,el);
+    if(zz==='sel'){const a=prWordAt(o,p);PE.drag={mode:'sel',o,el,a,b:a};prHL(el,o,a,a);}else prStartDrag(o,el,zz,e.clientX,e.clientY,true);return;}
 },true);
 window.addEventListener('mouseup',e=>{if(e.button!==2||!PM)return;const m=PM;PM=null;
   if(m.skip||!PR.on||Math.hypot(e.clientX-m.x,e.clientY-m.y)>5)return;prPageMenu(e.clientX,e.clientY);});
