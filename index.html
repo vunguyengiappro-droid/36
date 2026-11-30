@@ -278,6 +278,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   background-size:36px 36px;pointer-events:none;z-index:0}
 #transform-wrapper{position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform;backface-visibility:hidden;-webkit-backface-visibility:hidden}
 #canvas-area{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;contain:layout paint}
+#pad-phone{overflow-y:auto;-webkit-overflow-scrolling:touch}
+#pad-phone.live{overflow:hidden}
+#pp-code{text-transform:uppercase}
+@media (max-height:460px){.pp-gate{gap:6px;padding:6px}.pp-gate .pp-sub{display:none}#pp-code{padding:8px;font-size:20px}}
 @media (pointer:coarse){#toolbar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:#080b14!important}}
 #bg-canvas{display:block}
 #draw-canvas{position:absolute;top:0;left:0;display:block;pointer-events:none}
@@ -929,7 +933,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     <div class="gallery-title">// GALLERY</div>
     <div class="gallery-actions">
       <button class="g-btn capture-all" id="btn-capture-all" onclick="captureAllPages()">📸 Lưu tất cả</button>
-      <button class="g-btn save-all" id="btn-save-all" onclick="downloadAllSaved()">⬇️ Tải xuống</button>
+      <button class="g-btn save-all" id="btn-save-all" onclick="downloadAllSaved()">⬇️ Tải PDF</button>
       <button class="g-btn close-g" onclick="closeGallery()">✕</button>
     </div>
   </div>
@@ -945,7 +949,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   <button class="lb-close" onclick="closeLightbox()">✕</button>
   <img id="lb-img" src="" alt="">
   <div class="lb-label" id="lb-label"></div>
-  <button class="lb-dl" onclick="lightboxDownload()">⬇️ Tải xuống</button>
+  <button class="lb-dl" onclick="lightboxDownload()">⬇️ Tải PDF</button>
 </div>
 
 <div id="share-modal">
@@ -1050,7 +1054,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
   <div class="pp-gate">
     <div class="pp-logo">📱 BẢNG VẼ ĐIỆN THOẠI</div>
     <div class="pp-sub">Trên máy tính bấm nút <b>📱</b> (góc trên bên phải) để lấy mã, rồi nhập vào đây — hoặc quét mã QR.</div>
-    <input id="pp-code" maxlength="6" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="MÃ 6 KÝ TỰ" inputmode="text">
+    <input id="pp-code" enterkeyhint="go" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="MÃ 6 KÝ TỰ" inputmode="text">
     <button class="pp-btn pri" id="pp-go">KẾT NỐI</button>
     <div id="pp-msg"></div>
     <button class="pp-btn" id="pp-exit">← Quay lại ExamDraw</button>
@@ -2260,13 +2264,9 @@ function captureCurrentPage(){
   return dataURL;
 }
 function saveImage(){
-  // 1. Tải ảnh xuống máy ngay (composite: bg + nét bút + hình)
+  // 1. Chỉ LƯU (không tải xuống máy): chụp trang gồm nền + nét bút + hình
   const dataURL=compositeCurrentPage();
-  const a=document.createElement('a');
-  a.download=`exam_trang${S.currentPage}_${Date.now()}.png`;
-  a.href=dataURL;
-  a.click();
-  showToast('💾 Đã lưu trang '+S.currentPage+' xuống máy');
+  showToast('💾 Đã lưu trang '+S.currentPage);
 
   // 2. Lưu vào galleryData local (để xem trong gallery)
   const n=S.currentPage;
@@ -2292,7 +2292,7 @@ function renderGallery(){
     const card=document.createElement('div');card.className='gallery-card'+(isCur?' is-current':'');
     const thumb=saved?`<div class="gc-thumb" onclick="openLightbox(${p})"><img src="${saved.dataURL}" alt="${lbl}"></div>`:`<div class="gc-thumb" onclick="captureSinglePage(${p})" style="background:#0a0c14;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;cursor:pointer"><span style="font-size:26px;opacity:.3">📄</span><span style="font-size:10px;color:var(--muted)">Nhấn để chụp</span></div>`;
     const badge=isCur?`<span class="gc-badge current">CURRENT</span>`:(saved?`<span class="gc-badge saved">✓ SAVED</span>`:`<span class="gc-badge unsaved">PENDING</span>`);
-    const dl=saved?`<button class="gc-dl primary" onclick="downloadPage(${p})">⬇️ Tải</button>`:`<button class="gc-dl primary" onclick="captureSinglePage(${p})" style="background:var(--orange);color:#000">📸 Chụp</button>`;
+    const dl=saved?`<button class="gc-dl primary" onclick="downloadPage(${p})">⬇️ PDF</button>`:`<button class="gc-dl primary" onclick="captureSinglePage(${p})" style="background:var(--orange);color:#000">📸 Chụp</button>`;
     card.innerHTML=`${thumb}<div class="gc-info"><div class="gc-label">${lbl} ${badge}</div></div><div class="gc-actions">${dl}</div>`;
     body.appendChild(card);
   }
@@ -2361,25 +2361,51 @@ async function captureAllPages(){
   btn.disabled=false;btn.textContent='📸 Lưu tất cả';
   renderGallery();showToast(`✅ Đã lưu ${total} trang!`);
 }
-function downloadPage(n){
+/* ── Xuất PDF (tự dựng file PDF, không cần thư viện ngoài): mỗi trang = 1 ảnh JPEG ── */
+function _dl(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);}
+function _jpeg(dataURL){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>{
+  const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0);
+  c.toBlob(b=>{if(!b)return rej(new Error('jpeg'));b.arrayBuffer().then(ab=>{res({b:new Uint8Array(ab),w:c.width,h:c.height});c.width=c.height=0;});},'image/jpeg',0.92);
+};im.onerror=()=>rej(new Error('img'));im.src=dataURL;});}
+function _pdf(imgs){
+  const enc=new TextEncoder(),ch=[],off=[];let len=0;
+  const put=d=>{const b=typeof d==='string'?enc.encode(d):d;ch.push(b);len+=b.length;};
+  const obj=(n,t)=>{off[n]=len;put(n+' 0 obj\n'+t+'\nendobj\n');};
+  const N=imgs.length,kids=imgs.map((_,k)=>(3+3*k)+' 0 R').join(' ');
+  put('%PDF-1.4\n');obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,'<</Type/Pages/Kids['+kids+']/Count '+N+'>>');
+  imgs.forEach((m,k)=>{
+    let pw=595.28,ph=pw*m.h/m.w;if(ph>14400){ph=14400;pw=ph*m.w/m.h;}
+    pw=+pw.toFixed(2);ph=+ph.toFixed(2);const pg=3+3*k,ct=pg+1,im=pg+2,cs='q '+pw+' 0 0 '+ph+' 0 0 cm /Im0 Do Q';
+    obj(pg,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+pw+' '+ph+']/Resources<</XObject<</Im0 '+im+' 0 R>>>>/Contents '+ct+' 0 R>>');
+    obj(ct,'<</Length '+cs.length+'>>\nstream\n'+cs+'\nendstream');
+    off[im]=len;put(im+' 0 obj\n<</Type/XObject/Subtype/Image/Width '+m.w+'/Height '+m.h+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+m.b.length+'>>\nstream\n');put(m.b);put('\nendstream\nendobj\n');
+  });
+  const tot=2+3*N,xo=len;let x='xref\n0 '+(tot+1)+'\n0000000000 65535 f \n';
+  for(let n=1;n<=tot;n++)x+=String(off[n]).padStart(10,'0')+' 00000 n \n';
+  put(x+'trailer\n<</Size '+(tot+1)+'/Root 1 0 R>>\nstartxref\n'+xo+'\n%%EOF');
+  return new Blob(ch,{type:'application/pdf'});
+}
+async function downloadPage(n){
   const e=galleryData[n];if(!e)return showToast('⚠️ Chưa có ảnh');
-  // Tải xuống máy
-  const a=document.createElement('a');a.download=`exam_trang${n}_${Date.now()}.png`;a.href=e.dataURL;a.click();
-  // Đẩy lên cloud gallery
-  if(window._currentSessionId) cloudSaveGallery(window._currentSessionId,n,e.dataURL,e.label);
-  showToast(`⬇️ Đã tải trang ${n} xuống máy`);
+  showToast('⬇️ Đang tạo PDF...');
+  try{
+    _dl(_pdf([await _jpeg(e.dataURL)]),`exam_trang${n}_${Date.now()}.pdf`);
+    if(window._currentSessionId) cloudSaveGallery(window._currentSessionId,n,e.dataURL,e.label);
+    showToast(`⬇️ Đã tải trang ${n} (PDF)`);
+  }catch(err){showToast('❌ Không tạo được PDF');}
 }
 async function downloadAllSaved(){
-  const arr=Object.values(galleryData).filter(Boolean);if(!arr.length)return showToast('⚠️ Chưa có trang nào');
-  document.getElementById('btn-save-all').disabled=true;
-  showToast(`⬇️ Đang tải ${arr.length} ảnh...`);
-  for(let i=0;i<arr.length;i++){
-    await new Promise(r=>setTimeout(r,150*i));
-    const a=document.createElement('a');a.download=`exam_trang${arr[i].pageNum}_${Date.now()}.png`;a.href=arr[i].dataURL;a.click();
-    // Đẩy lên cloud gallery
-    if(window._currentSessionId) cloudSaveGallery(window._currentSessionId,arr[i].pageNum,arr[i].dataURL,arr[i].label);
-  }
-  document.getElementById('btn-save-all').disabled=false;showToast(`✅ Đã tải ${arr.length} ảnh xuống máy!`);
+  const arr=Object.values(galleryData).filter(Boolean).sort((a,b)=>a.pageNum-b.pageNum);if(!arr.length)return showToast('⚠️ Chưa có trang nào');
+  const btn=document.getElementById('btn-save-all');btn.disabled=true;
+  showToast(`⬇️ Đang tạo PDF ${arr.length} trang...`);
+  try{
+    const imgs=[];for(const e of arr){imgs.push(await _jpeg(e.dataURL));await new Promise(r=>setTimeout(r,0));}
+    _dl(_pdf(imgs),`exam_${Date.now()}.pdf`);
+    if(window._currentSessionId)arr.forEach(e=>cloudSaveGallery(window._currentSessionId,e.pageNum,e.dataURL,e.label));
+    showToast(`✅ Đã tải PDF (${arr.length} trang)`);
+  }catch(err){showToast('❌ Không tạo được PDF');}
+  btn.disabled=false;
 }
 let lightboxPage=null;
 function openLightbox(n){const e=galleryData[n];if(!e)return;lightboxPage=n;document.getElementById('lb-img').src=e.dataURL;document.getElementById('lb-label').textContent=e.label;document.getElementById('lightbox').classList.add('open');}
@@ -4767,7 +4793,11 @@ window.addEventListener('resize',()=>{if(Ph.on)setTimeout(phLayout,100);});
 window.addEventListener('orientationchange',()=>{if(Ph.on)setTimeout(phLayout,350);});
 $('pp-go').addEventListener('click',()=>phConnect($('pp-code').value));
 $('pp-code').addEventListener('keydown',e=>{if(e.key==='Enter')phConnect($('pp-code').value);});
-$('pp-code').addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');});
+{const pc=$('pp-code');   // không ghi đè giá trị khi bàn phím đang soạn chữ (nguyên nhân gõ bị mất), bàn phím bật lên thì cuộn ô nhập vào giữa
+const clean=()=>{const v=pc.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);if(v!==pc.value)pc.value=v;};
+pc.addEventListener('input',e=>{if(!e.isComposing)clean();});
+pc.addEventListener('compositionend',()=>setTimeout(clean,0));
+pc.addEventListener('focus',()=>setTimeout(()=>{try{pc.scrollIntoView({block:'center'});}catch(_){}} ,350));}
 $('pp-exit').addEventListener('click',()=>{
   phDisconnect();
   if(window.__PAD_PHONE__){location.replace(location.href.split(/[?#]/)[0]);}   // bỏ ?pad= → về ExamDraw bình thường
