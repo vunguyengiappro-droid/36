@@ -702,7 +702,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 #pp-cur.dn::before{background:rgba(196,181,253,.4);border-color:#fff}
 #pp-cur.rt::before{border-color:#ff4d6d}
 #pp-cur{transition:transform .09s linear}
-#pad-phone.paper #pp-tpbtn{display:none}
+#pad-phone.paper #pp-tpbtn,#pad-phone.paper #pp-tpv{display:none}
+.pp-stage.tp-full .pp-pad{display:none}
+.pp-stage.tp-full #pp-tp{display:flex}
+#pp-tpv{display:none}#pad-phone.tp #pp-tpv{display:flex}
 </style>
 </head>
 <body>
@@ -5129,9 +5132,9 @@ pad.addEventListener('contextmenu',e=>e.preventDefault());
    Nút: CLICK (giữ) • PHẢI (giữ) • ✍ HẠ BÚT (khóa nút trái, như giữ phím Space) • ⚡ tốc độ
    Vòng tím trên bảng xem trước = vị trí con trỏ trên máy tính (cả khi di chuột thật) */
 var ptReady=false;
-const PT_GAINS=[1,1.8,2.8,4];
-const Pt={on:false,gi:1,ptrs:new Map(),one:null,two:null,g:null,gT:0,gdx:0,gdy:0,gz:1,lastTap:0,lock:false,btnL:false,btnR:false,cur:null};
-try{Pt.on=localStorage.getItem('pp_tp')==='1';const g=localStorage.getItem('pp_tpg');Pt.gi=g==null?1:Math.max(0,Math.min(PT_GAINS.length-1,parseInt(g)||0));}catch(_){}
+const PT_GAINS=[0.25,0.4,0.6,1,1.8,2.8];
+const Pt={on:false,big:true,gi:1,ptrs:new Map(),one:null,two:null,g:null,gT:0,gdx:0,gdy:0,gz:1,lastTap:0,lock:false,btnL:false,btnR:false,cur:null};
+try{Pt.on=localStorage.getItem('pp_tp')==='1';const g=localStorage.getItem('pp_tpg2');Pt.gi=g==null?1:Math.max(0,Math.min(PT_GAINS.length-1,parseInt(g)||0));Pt.big=localStorage.getItem('pp_tpv')!=='1';}catch(_){}
 (function(){
   const z=document.createElement('div');z.id='pp-tp';
   z.innerHTML='<div id="pp-tps"><div id="pp-tph"></div><div id="pp-tpdot"></div></div>'
@@ -5141,17 +5144,19 @@ try{Pt.on=localStorage.getItem('pp_tp')==='1';const g=localStorage.getItem('pp_t
   const cd=document.createElement('div');cd.id='pp-cur';pad.appendChild(cd);
   const tb=document.createElement('button');tb.className='pp-b sm';tb.id='pp-tpbtn';tb.title='Bảng cảm ứng: điện thoại làm chuột cho máy tính';tb.textContent='🖱 CHUỘT';
   $('pp-paper').after(tb);
+  const tv=document.createElement('button');tv.className='pp-b sm';tv.id='pp-tpv';tv.title='Bật/tắt màn hình xem trước';tv.textContent='🖼 XEM';tb.after(tv);
 })();
 const tps=$('pp-tps'),tpz=$('pp-tp'),tph=$('pp-tph'),tpdot=$('pp-tpdot');
 function ptSync(){
   $('pp-tpbtn').classList.toggle('on',Pt.on);
   $('pp-tpD').classList.toggle('on',Pt.lock);
-  $('pp-tpS').textContent='⚡ ×'+PT_GAINS[Pt.gi];
+  $('pp-tpS').textContent='⚡ ×'+PT_GAINS[Pt.gi];$('pp-tpv').classList.toggle('on',!Pt.big);
   tph.textContent='BẢNG CẢM ỨNG = CHUỘT MÁY TÍNH\n\n1 ngón: di chuột • chạm: click\nchạm 2 lần rồi kéo: giữ chuột (vẽ)\n2 ngón: kéo / zoom trang\nchạm nhẹ 2 ngón: chuột phải';
 }
 function ptLayout(stg,W,H){
-  stg.classList.remove('tp-row','tp-col');tpz.classList.remove('vrow');
+  stg.classList.remove('tp-row','tp-col','tp-full');tpz.classList.remove('vrow');
   if(!Pt.on||Pp.on)return{W,H};
+  if(Pt.big){tpz.style.width=Math.max(120,W)+'px';tpz.style.height=Math.max(120,H)+'px';stg.classList.add('tp-col','tp-full');return{W:0,H:0};}   // chỉ còn bảng cảm ứng, bỏ màn xem trước
   if(W>=H*1.1){                                   // màn ngang: vùng cảm ứng bên phải
     const zw=Math.round(Math.max(150,Math.min(300,W*.3)));
     tpz.style.width=zw+'px';tpz.style.height=H+'px';tpz.classList.add('vrow');stg.classList.add('tp-row');
@@ -5175,7 +5180,7 @@ function ptBtn(code){
   Ph.buf.push(code);phFlush();                    // đẩy ngay, giữ đúng thứ tự với các lệnh di chuyển phía trước
 }
 function ptMoveRel(dx,dy){
-  const w=Math.max(80,tps.clientWidth),acc=1+Math.min(1,Math.max(0,(Math.hypot(dx,dy)-2)/12)),k=PT_GAINS[Pt.gi]*acc/w*1e4;
+  const w=Math.max(80,tps.clientWidth),acc=1+Math.min(.35,Math.max(0,(Math.hypot(dx,dy)-4)/30)),k=PT_GAINS[Pt.gi]*acc/w*1e4;
   const ix=Math.round(dx*k),iy=Math.round(dy*k);if(!ix&&!iy)return;
   Ph.buf.push('R'+ix+','+iy);if(!Ph.timer)Ph.timer=setTimeout(phFlush,FLUSH_MS);
 }
@@ -5228,7 +5233,7 @@ tps.addEventListener('pointermove',e=>{
     if(!dx&&!dy)continue;
     if(!o.go){                                    // vùng chết ~6px: ngón rung khi chạm không làm con trỏ trôi
       o.px+=dx;o.py+=dy;
-      if(Math.abs(o.px)+Math.abs(o.py)<6)continue;
+      if(Math.abs(o.px)+Math.abs(o.py)<3)continue;
       o.go=true;ptMoveRel(o.px,o.py);continue;
     }
     ptMoveRel(dx,dy);
@@ -5272,7 +5277,7 @@ $('pp-tpD').addEventListener('click',()=>{            // HẠ BÚT: khóa chuộ
   Pt.lock=!Pt.lock;ptSync();ptBtn(Pt.lock?'B':'b');
 });
 $('pp-tpS').addEventListener('click',()=>{
-  Pt.gi=(Pt.gi+1)%PT_GAINS.length;try{localStorage.setItem('pp_tpg',Pt.gi);}catch(_){}ptSync();
+  Pt.gi=(Pt.gi+1)%PT_GAINS.length;try{localStorage.setItem('pp_tpg2',Pt.gi);}catch(_){}ptSync();
 });
 function ptReset(){                                   // nhả mọi nút, bỏ cử chỉ đang dở
   if(Ph.on){if(Pt.lock||Pt.btnL||(Pt.one&&Pt.one.drag))ptBtn('b');if(Pt.btnR)ptBtn('x');}
@@ -5288,6 +5293,7 @@ function ptSet(on){
   phLayout();ptCurDraw();
 }
 $('pp-tpbtn').addEventListener('click',()=>ptSet(!Pt.on));
+$('pp-tpv').addEventListener('click',()=>{Pt.big=!Pt.big;try{localStorage.setItem('pp_tpv',Pt.big?'0':'1');}catch(_){}ptSync();phLayout();ptCurDraw();});
 ptSync();root.classList.toggle('tp',Pt.on);ptReady=true;
 
 /* thanh công cụ */
