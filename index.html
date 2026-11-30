@@ -4619,13 +4619,13 @@ const Ph={bgOn:true,hasBg:false,ref:null,code:null,on:false,n:0,buf:[],timer:0,p
 const Pp={on:false,r0:0,rv:14,ar:-1,z:2,s:false,zm:1,c0:0};   // zm = phóng to dòng, c0 = lệch ngang (0..1-1/zm)   // chế độ GIẤY: tờ kẻ 36 dòng (0,25in) như file Word
 /* thanh kéo dọc bên cạnh (chỉ hiện ở chế độ GIẤY) */
 (function(){const st=document.createElement('style');st.textContent='html,body{overscroll-behavior:none}#pad-phone{overscroll-behavior:none}.pp-stage{position:relative}#pp-sb{position:absolute;right:2px;top:8px;bottom:8px;width:20px;border-radius:10px;background:rgba(255,255,255,.1);display:none;touch-action:none;z-index:5}#pp-sb i{position:absolute;left:1px;right:1px;top:0;border-radius:9px;background:var(--accent);opacity:.85}';document.head.appendChild(st);
-st.textContent+='#pp-menu{display:none;position:fixed;left:4px;top:calc(4px + env(safe-area-inset-top));width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:rgba(20,28,45,.88);color:var(--text);font-size:18px;z-index:60;cursor:pointer}#pad-phone.compact.live #pp-menu{display:block}#pad-phone.compact .pp-bar{display:none}#pad-phone.compact.bar-open .pp-bar{display:flex;position:fixed;left:0;right:0;top:0;z-index:50;padding-left:46px;background:var(--surface);box-shadow:0 6px 20px rgba(0,0,0,.6)}#pad-phone.compact .pp-stage{padding:max(4px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));justify-content:flex-start}';
+st.textContent+='#pad-phone.paper #pp-nl,#pad-phone.paper #pp-au,#pad-phone.paper #pp-zm,#pad-phone.paper #pp-zp,#pad-phone.paper [data-cmd="zoom"],#pad-phone.paper [data-cmd="fit"],#pad-phone.paper [data-cmd="addline"],#pad-phone.paper [data-cmd="page"],#pad-phone.paper #pp-pg{display:none}#pp-menu{display:none;position:fixed;left:4px;top:calc(4px + env(safe-area-inset-top));width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:rgba(20,28,45,.88);color:var(--text);font-size:18px;z-index:60;cursor:pointer}#pad-phone.compact.live #pp-menu{display:block}#pad-phone.compact .pp-bar{display:none}#pad-phone.compact.bar-open .pp-bar{display:flex;position:fixed;left:0;right:0;top:0;z-index:50;padding-left:46px;background:var(--surface);box-shadow:0 6px 20px rgba(0,0,0,.6)}#pad-phone.paper .pp-stage{padding:3px max(4px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));justify-content:flex-start}';
 const mb=document.createElement('button');mb.id='pp-menu';mb.textContent='☰';mb.title='Công cụ';$('pad-phone').appendChild(mb);
 mb.addEventListener('click',()=>$('pad-phone').classList.toggle('bar-open'));
 $('pp-pad').addEventListener('pointerdown',()=>$('pad-phone').classList.remove('bar-open'),true);
 const sb=document.createElement('div');sb.id='pp-sb';sb.innerHTML='<i></i>';$('pp-stage').appendChild(sb);})();
-function ppSb(){const sb=$('pp-sb');if(!sb)return;const N=Ph.st.pr||0,th=sb.firstChild,show=Pp.on&&N+2>Pp.rv+.01;sb.style.display=show?'block':'none';if(!show)return;
-  const h=sb.clientHeight,tl=Math.max(34,h*Pp.rv/(N+2)),hi=Math.max(-1,N-Pp.rv+1);th.style.height=tl+'px';th.style.top=((h-tl)*Math.min(1,Math.max(0,(Pp.r0+1)/Math.max(.01,hi+1))))+'px';}
+function ppSb(){const sb=$('pp-sb');if(!sb)return;const N=Ph.st.pr||0,th=sb.firstChild,show=Pp.on&&N>Pp.rv+.01;sb.style.display=show?'block':'none';if(!show)return;
+  const h=sb.clientHeight,tl=Math.max(34,h*Pp.rv/N);th.style.height=tl+'px';th.style.top=((h-tl)*Math.min(1,Pp.r0/Math.max(.01,N-Pp.rv)))+'px';}
 const bgImg=$('pp-bg'),lcv=$('pp-lines'),lctx=lcv.getContext('2d');
 const pad=$('pp-pad'),trail=$('pp-trail'),tctx=trail.getContext('2d'),root=$('pad-phone');
 
@@ -4664,7 +4664,7 @@ function phAct(){      // dòng đang viết = dòng kẻ đầu tiên nằm dư
   let k=-1,b=9;for(let i=0;i<ln.l.length;i++){const y=ln.l[i];if(y>=Ph.ay-0.003&&y<b){b=y;k=i;}}return k;
 }
 function ppClamp(){const N=Ph.st.pr||0;Pp.zm=Math.max(1,Math.min(5,Pp.zm));Pp.rv=30*(Ph.th||1)/(Ph.tw||1)/Pp.zm;
-  Pp.r0=Math.max(-1,Math.min(Pp.r0,Math.max(-1,N-Pp.rv+1)));Pp.c0=Math.max(0,Math.min(Pp.c0,1-1/Pp.zm));}
+  Pp.r0=Math.max(0,Math.min(Pp.r0,Math.max(0,N-Pp.rv)));Pp.c0=Math.max(0,Math.min(Pp.c0,1-1/Pp.zm));}
 /* đổi zoom / vị trí nhìn: tọa độ gửi lên máy tính vẫn là tọa độ tờ giấy nên nét luôn đúng dòng; nét đang hiện trên pad dời theo */
 function ppView(nz,nc,nr){
   const oz=Pp.zm,oc=Pp.c0,or=Pp.r0,orv=Pp.rv;Pp.zm=nz;Pp.c0=nc;Pp.r0=nr;ppClamp();
@@ -4685,6 +4685,12 @@ function ppLines(){
   for(let r=Math.max(0,Math.ceil(Pp.r0));r<N;r++){const y=(r+1-Pp.r0)*k-3;if(y>H)break;lctx.fillText(r+1,3,y);}
   lctx.font='bold 12px monospace';lctx.fillStyle='#00ff9f';lctx.textAlign='right';
   lctx.fillText((a>=0&&a<N?'✍ Dòng '+(a+1)+'/'+N+'  ':'')+(Pp.zm>1?'🔍×'+Pp.zm.toFixed(1):''),W-6,14);lctx.textAlign='left';
+}
+function ppBarTidy(){   // chế độ GIẤY: bỏ các vạch ngăn thừa sau khi ẩn nút
+  const kids=[...root.querySelectorAll('.pp-bar>*')];kids.forEach(e=>{if(e.classList.contains('pp-sep'))e.style.display='';});
+  if(!Pp.on)return;let last=true;
+  for(const e of kids){if(getComputedStyle(e).display==='none')continue;
+    if(e.classList.contains('pp-sep')){if(last)e.style.display='none';else last=true;}else last=false;}
 }
 function ppScroll(d){ppView(Pp.zm,Pp.c0,Pp.r0+d*Math.max(1,Math.floor(Pp.rv/2)));}
 function phLines(){
@@ -4895,16 +4901,16 @@ $('pp-close').addEventListener('click',()=>{phDisconnect();phGate('Đã ngắt k
 
 $('pp-paper').addEventListener('click',()=>{
   Pp.on=!Pp.on;$('pp-paper').classList.toggle('on',Pp.on);
-  if(Pp.on){Pp.z=Ph.Z;Pp.s=Ph.stretch;Ph.stretch=true;phSetZ(1);Pp.r0=-1;Pp.ar=-1;Pp.zm=1;Pp.c0=0;}
+  if(Pp.on){Pp.z=Ph.Z;Pp.s=Ph.stretch;Ph.stretch=true;phSetZ(1);Pp.r0=0;Pp.ar=-1;Pp.zm=1;Pp.c0=0;}
   else{Ph.stretch=Pp.s;phSetZ(Pp.z||2);}
-  root.classList.toggle('compact',Pp.on);root.classList.remove('bar-open');
+  root.classList.toggle('paper',Pp.on);ppBarTidy();root.classList.remove('bar-open');
   Ph.sp[phPg()]=[];Ph.ay=null;phCmd('paper',Pp.on?1:0);phLayout();
   if(Pp.on)Pp.zm=Math.max(1.5,Math.min(5,Math.round(1440/(Ph.tw||700)*2)/2));   // mặc định phóng to để mỗi dòng cao ~48px, dễ viết
   phLines();ppSb();phRepaint();});
 {const sb=$('pp-sb');let drag=false;
-  const mv=e=>{const N=Ph.st.pr||0,h=sb.clientHeight,tl=Math.max(34,h*Pp.rv/(N+2)),rc=sb.getBoundingClientRect();
+  const mv=e=>{const N=Ph.st.pr||0,h=sb.clientHeight,tl=Math.max(34,h*Pp.rv/N),rc=sb.getBoundingClientRect();
     const f=Math.max(0,Math.min(1,(e.clientY-rc.top-tl/2)/Math.max(1,h-tl)));
-    ppView(Pp.zm,Pp.c0,-1+f*(Math.max(-1,N-Pp.rv+1)+1));};
+    ppView(Pp.zm,Pp.c0,f*Math.max(0,N-Pp.rv));};
   sb.addEventListener('pointerdown',e=>{drag=true;try{sb.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();mv(e);});
   sb.addEventListener('pointermove',e=>{if(drag){e.preventDefault();mv(e);}});
   const end=()=>{drag=false;};sb.addEventListener('pointerup',end);sb.addEventListener('pointercancel',end);}
