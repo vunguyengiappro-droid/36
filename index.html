@@ -5018,10 +5018,13 @@ $('pp-paper').addEventListener('click',()=>{
   sb.addEventListener('pointermove',e=>{if(drag){e.preventDefault();mv(e);}});
   const end=()=>{drag=false;};sb.addEventListener('pointerup',end);sb.addEventListener('pointercancel',end);}
 {const hb=$('pp-hb');let t1=0,t2=0;
-  const step=d=>ppView(Pp.zm,Pp.c0+d*.5/Pp.zm,Pp.r0);
+  /* chạm › khi ĐÃ ở cuối dòng → xuống dòng kế, về đầu dòng (dòng vừa viết lên đầu, dòng mới ngay dưới). Giữ nút không lặp xuống dòng. */
+  const wrapLine=()=>{const N=Ph.st.pr||0;let row=wvLive();if(row<0)row=Pp.ar>=0?Pp.ar:Math.floor(Pp.r0);
+    if(row+1>=N)return false;wvReset();ppView(Pp.zm,0,row);Pp.ar=Math.min(N-1,row+1);ppLines();return true;};
+  const step=(d,fresh)=>{if(fresh&&d>0&&Pp.c0>=1-1/Pp.zm-.001)return wrapLine();ppView(Pp.zm,Pp.c0+d*.5/Pp.zm,Pp.r0);return false;};
   const stop=()=>{clearTimeout(t1);clearInterval(t2);t1=t2=0;};
   const wire=(sel,d)=>{const b=hb.querySelector(sel);
-    b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();try{b.setPointerCapture(e.pointerId);}catch(_){}step(d);stop();t1=setTimeout(()=>{t2=setInterval(()=>step(d*.4),110);},380);});
+    b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();try{b.setPointerCapture(e.pointerId);}catch(_){}stop();if(step(d,true))return;t1=setTimeout(()=>{t2=setInterval(()=>step(d*.4),110);},380);});
     ['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,stop));};
   wire('.hb-l',-1);wire('.hb-r',1);}
 $('pp-ru').addEventListener('click',()=>{if(Pp.on)ppScroll(-1);});
