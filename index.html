@@ -593,9 +593,82 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 #grpPop .tb-btn{width:62px;flex:0 0 auto}
 #grpPop .tb-btn.active,#grpPop .tb-btn.pan-mode,#grpPop .tb-btn.on{background:var(--accent);color:#000}
 #grpPop .tb-btn.active .lbl,#grpPop .tb-btn.pan-mode .lbl,#grpPop .tb-btn.on .lbl{color:#000}
+
+/* ══════════ BẢNG VẼ ĐIỆN THOẠI ══════════ */
+#pad-top-btn{position:fixed;top:8px;right:50px;width:34px;height:34px;border-radius:8px;
+  background:rgba(8,11,20,.92);border:1px solid var(--border);color:var(--muted);font-size:15px;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:400;transition:all .2s;position:fixed}
+#pad-top-btn:hover{border-color:rgba(0,229,255,.3);color:var(--accent)}
+#pad-top-btn.wait{border-color:rgba(255,170,0,.5)}
+#pad-top-btn.live{border-color:var(--green);box-shadow:0 0 8px rgba(0,255,159,.35)}
+#pad-top-btn i{position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--muted);display:none}
+#pad-top-btn.wait i{display:block;background:var(--orange)}
+#pad-top-btn.live i{display:block;background:var(--green);box-shadow:0 0 5px var(--green)}
+#pad-cursor{position:fixed;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;border:2px solid var(--accent);
+  border-radius:50%;pointer-events:none;z-index:700;opacity:0;transition:opacity .25s;box-shadow:0 0 10px rgba(0,229,255,.6)}
+#pad-modal{display:none;position:fixed;inset:0;z-index:860;background:rgba(0,0,0,.75);backdrop-filter:blur(10px);
+  align-items:center;justify-content:center;padding:16px;overflow:auto}
+#pad-modal.open{display:flex}
+#pad-modal .share-box{max-width:380px;max-height:100%;overflow:auto}
+#pad-qr{align-self:center;background:#fff;padding:10px;border-radius:12px;min-width:80px;min-height:80px;display:flex;align-items:center;justify-content:center}
+#pad-qr img,#pad-qr canvas{display:block}
+#pad-link{font-size:10px;color:var(--muted);text-align:center;word-break:break-all;line-height:1.5;font-family:var(--mono);user-select:text;-webkit-user-select:text}
+#pad-link.warn{color:var(--orange)}
+#pad-status{font-size:12px;font-weight:700;text-align:center;color:var(--orange);font-family:var(--mono)}
+#pad-status.ok{color:var(--green)}
+.pad-stop{background:rgba(255,77,109,.12);color:var(--red);border:1px solid rgba(255,77,109,.3);border-radius:9px;
+  padding:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)}
+.pad-home-wrap{padding:0 12px 10px}
+.pad-home-btn{width:100%;background:var(--surface2);color:var(--text);border:1px solid rgba(0,229,255,.25);border-radius:8px;
+  padding:9px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)}
+.pad-home-btn:active{transform:scale(.98)}
+
+/* ── giao diện trên điện thoại ── */
+#pad-phone{display:none;position:fixed;inset:0;z-index:10050;background:var(--bg);flex-direction:column;
+  font-family:var(--font);color:var(--text);touch-action:none;-webkit-tap-highlight-color:transparent}
+#pad-phone.open{display:flex}
+.pp-gate{margin:auto;width:min(92vw,360px);display:flex;flex-direction:column;gap:12px;text-align:center;padding:16px}
+.pp-logo{font-size:18px;font-weight:900;letter-spacing:.5px}
+.pp-sub{font-size:12px;color:var(--muted);line-height:1.6}
+#pp-code{background:var(--surface2);border:1px solid rgba(0,229,255,.3);border-radius:10px;padding:14px;font-size:24px;
+  font-weight:900;text-align:center;letter-spacing:6px;color:var(--accent);font-family:var(--mono);outline:none;text-transform:uppercase;
+  user-select:text;-webkit-user-select:text;touch-action:auto}
+#pp-msg{font-size:12px;min-height:16px;color:var(--orange);line-height:1.5}
+.pp-btn{border:1px solid var(--border);border-radius:10px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;
+  background:var(--surface2);color:var(--text);font-family:var(--font)}
+.pp-btn.pri{background:var(--accent);color:#000;border-color:var(--accent)}
+.pp-main{display:none;flex:1;flex-direction:column;min-height:0}
+#pad-phone.live .pp-main{display:flex}
+#pad-phone.live .pp-gate{display:none}
+.pp-bar{flex:none;display:flex;align-items:center;gap:6px;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));
+  padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));
+  background:var(--surface);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+.pp-bar::-webkit-scrollbar{display:none}
+.pp-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--orange)}
+.pp-dot.ok{background:var(--green);box-shadow:0 0 6px var(--green)}
+.pp-sep{flex:none;width:1px;height:24px;background:var(--border);margin:0 2px}
+.pp-b{flex:none;min-width:38px;height:38px;padding:0 8px;border-radius:9px;border:1px solid var(--border);background:var(--surface2);
+  color:var(--text);font-size:16px;cursor:pointer;font-family:var(--font);font-weight:700;display:flex;align-items:center;justify-content:center}
+.pp-b:active{transform:scale(.94)}
+.pp-b.on{background:var(--accent);color:#000;border-color:var(--accent)}
+.pp-b.sm{font-size:11px}
+.pp-c{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.15);cursor:pointer}
+.pp-c.on{border-color:#fff;box-shadow:0 0 0 2px var(--accent)}
+#pp-size{flex:none;width:80px;accent-color:var(--accent);touch-action:pan-x}
+#pp-pg{flex:none;font-size:11px;font-family:var(--mono);color:var(--muted);min-width:34px;text-align:center}
+.pp-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;
+  padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.pp-pad{position:relative;border-radius:12px;border:2px dashed rgba(0,229,255,.35);touch-action:none;overflow:hidden;
+  background:#0c1220 radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px) 0 0/22px 22px;-webkit-user-select:none;user-select:none}
+.pp-pad.live{border-style:solid;border-color:rgba(0,255,159,.5)}
+#pp-trail{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#pp-hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;
+  font-size:13px;color:rgba(255,255,255,.28);line-height:1.6;pointer-events:none;transition:opacity .3s}
+#pp-hint.gone{opacity:0}
 </style>
 </head>
 <body>
+<script>window.__PAD_PHONE__=(function(){try{var m=/[?&]pad=([A-Za-z0-9]{6})(?:&|#|$)/.exec(location.search);return m?m[1].toUpperCase():null;}catch(e){return null;}})();</script>
 
 <div id="rotate-overlay">
   <div class="ri">📱</div>
@@ -613,6 +686,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     "exam_drawings":  { ".read": true, ".write": true },
     "exam_bg_images": { ".read": true, ".write": true },
     "exam_gallery":   { ".read": true, ".write": true },
+    "exam_pad":       { "$code": { ".read": true, ".write": true } },
     "exam_devices": {
       ".read":  "auth != null && auth.uid === 'iuvJar8y9GN2s5IrduLasqEG7a13'",
       ".write": "auth != null && auth.uid === 'iuvJar8y9GN2s5IrduLasqEG7a13'",
@@ -685,6 +759,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
         <button class="sp-btn new" onclick="newSession()">NEW</button>
       </div>
     </div>
+
+    <div class="pad-home-wrap"><button class="pad-home-btn" onclick="PadPhone.openGate()">📱 Dùng điện thoại này làm bảng vẽ cho máy tính</button></div>
 
     <details id="history-panel">
       <summary>
@@ -942,6 +1018,70 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     </div>
     <div id="av-meta"></div>
     <div id="av-pages"></div>
+  </div>
+</div>
+
+
+<button id="pad-top-btn" onclick="PadHost.open()" title="Dùng điện thoại làm bảng vẽ">📱<i></i></button>
+<div id="pad-cursor"></div>
+
+<div id="pad-modal">
+  <div class="share-box">
+    <div class="share-title">📱 Điện thoại → Bảng vẽ</div>
+    <div class="share-sub">Quét mã QR (hoặc mở link) bằng điện thoại. Vẽ trên điện thoại, nét hiện ngay trên màn hình máy tính.</div>
+    <div id="pad-qr"></div>
+    <div class="share-id" id="pad-code">------</div>
+    <div id="pad-link"></div>
+    <div id="pad-status">⏳ Đang chờ điện thoại...</div>
+    <div class="share-actions">
+      <button class="share-btn copy" onclick="PadHost.copyLink()">📋 Copy link</button>
+      <button class="share-btn close" onclick="PadHost.close()">Đóng</button>
+    </div>
+    <button class="pad-stop" onclick="PadHost.stop()">⏹ Ngắt kết nối bảng vẽ</button>
+  </div>
+</div>
+
+<div id="pad-phone">
+  <div class="pp-gate">
+    <div class="pp-logo">📱 BẢNG VẼ ĐIỆN THOẠI</div>
+    <div class="pp-sub">Trên máy tính bấm nút <b>📱</b> (góc trên bên phải) để lấy mã, rồi nhập vào đây — hoặc quét mã QR.</div>
+    <input id="pp-code" maxlength="6" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="MÃ 6 KÝ TỰ" inputmode="text">
+    <button class="pp-btn pri" id="pp-go">KẾT NỐI</button>
+    <div id="pp-msg"></div>
+    <button class="pp-btn" id="pp-exit">← Quay lại ExamDraw</button>
+  </div>
+  <div class="pp-main">
+    <div class="pp-bar">
+      <span class="pp-dot" id="pp-dot"></span>
+      <button class="pp-b" id="pp-full" title="Toàn màn hình">⛶</button>
+      <button class="pp-b" id="pp-close" title="Thoát">✕</button>
+      <span class="pp-sep"></span>
+      <button class="pp-b on" data-tool="pen" title="Bút">✏️</button>
+      <button class="pp-b" data-tool="eraser" title="Tẩy">🧹</button>
+      <button class="pp-b" data-tool="pan" title="Dời trang">🖐</button>
+      <span class="pp-sep"></span>
+      <span class="pp-c on" data-color="#ff4d6d" style="background:#ff4d6d"></span>
+      <span class="pp-c" data-color="#4d9fff" style="background:#4d9fff"></span>
+      <span class="pp-c" data-color="#111" style="background:#111"></span>
+      <span class="pp-c" data-color="#00ff9f" style="background:#00ff9f"></span>
+      <input type="range" id="pp-size" min="1" max="20" value="3">
+      <span class="pp-sep"></span>
+      <button class="pp-b" data-cmd="undo">↩️</button>
+      <button class="pp-b" data-cmd="redo">↪️</button>
+      <span class="pp-sep"></span>
+      <button class="pp-b" data-cmd="zoom" data-v="-1">−</button>
+      <button class="pp-b" data-cmd="zoom" data-v="1">+</button>
+      <button class="pp-b sm" data-cmd="fit">FIT</button>
+      <span class="pp-sep"></span>
+      <button class="pp-b" data-cmd="page" data-v="-1">◀</button>
+      <span id="pp-pg">1/1</span>
+      <button class="pp-b" data-cmd="page" data-v="1">▶</button>
+      <span class="pp-sep"></span>
+      <button class="pp-b sm" id="pp-ratio" title="Tỉ lệ vùng vẽ">TỈ LỆ</button>
+    </div>
+    <div class="pp-stage" id="pp-stage">
+      <div class="pp-pad" id="pp-pad"><canvas id="pp-trail"></canvas><div id="pp-hint">Vẽ ở đây → nét hiện trên máy tính</div></div>
+    </div>
   </div>
 </div>
 
@@ -3911,7 +4051,7 @@ document.addEventListener('keydown',e=>{
 if(!window._currentSessionId)newSession();
 
 updateDeviceUI();
-testConnection().then(async ok=>{
+if(!window.__PAD_PHONE__)testConnection().then(async ok=>{
   if(!ok){loadHistoryList();return;}
   const hist=await syncHistoryFromCloud();
   await checkLocalSession();
@@ -4130,6 +4270,352 @@ function grpSync(){const p=grpEl(),b=document.getElementById('grpBtn');if(!p||!b
   document.addEventListener('keydown',e=>{if(e.key==='Escape')grpClose();});})();
 
 
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(function(){
+'use strict';
+/* ═══════════════════════════════════════════════════════════
+   BẢNG VẼ ĐIỆN THOẠI
+   - Máy tính (HOST): tạo phòng exam_pad/{mã}, nhận điểm chạm từ điện thoại
+     rồi đưa thẳng vào bộ máy vẽ có sẵn (onDown/onMove/onUp) → dùng đúng bút, màu, cỡ nét, undo, lưu cloud...
+   - Điện thoại (PHONE): mở ?pad=MÃ → vùng cảm ứng ánh xạ 1-1 lên phần trang đang HIỂN THỊ trên máy tính
+   - Truyền qua Firebase Realtime Database: vòng đệm 64 ô exam_pad/{mã}/ev/{0..63}
+═══════════════════════════════════════════════════════════ */
+const $=id=>document.getElementById(id);
+const RING=64, FLUSH_MS=33, TOOLS=['pen','eraser','pan','lasso','move'];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const isPerm=e=>/permission/i.test(String(e&&(e.code||e.message)||e));
+
+/* ───────────── HOST (máy tính) ───────────── */
+const Host={active:false,starting:false,code:null,ref:null,lastSeq:-1,phones:0,drawing:false,iv:0,lastSt:'',curT:0,wasLive:false};
+
+function hostState(){
+  const r=canvasArea.getBoundingClientRect(), on=app.classList.contains('active')&&r.width>10&&r.height>10;
+  const a=on?r.width/r.height:innerWidth/Math.max(1,innerHeight);
+  return {a:+a.toFixed(3),tool:S.tool,color:S.color,size:S.size,page:S.currentPage||1,pages:(S.pages&&S.pages.length)||1,app:on};
+}
+function publishState(force){
+  if(!Host.active)return;
+  const st=hostState(), js=JSON.stringify(st);
+  if(!force&&js===Host.lastSt)return;
+  Host.lastSt=js; Host.ref.child('st').set(st).catch(()=>{});
+}
+let _pubT=0; function publishSoon(){clearTimeout(_pubT);_pubT=setTimeout(()=>publishState(false),70);}
+
+function padLink(code){return location.href.split(/[?#]/)[0]+'?pad='+code;}
+
+async function hostStart(){
+  if(Host.starting)return false; Host.starting=true;
+  try{
+    let code='',ref=null;
+    for(let i=0;i<3;i++){                                   // tránh trùng mã
+      code=randId(6); ref=db.ref('exam_pad/'+code);
+      const ex=await withTimeout(ref.child('host').get(),10000);
+      if(!ex.exists())break; if(i===2)throw new Error('Không tạo được mã');
+    }
+    await withTimeout(ref.set({host:CLIENT_ID,ts:firebase.database.ServerValue.TIMESTAMP,st:hostState()}),10000);
+    ref.onDisconnect().remove();                            // đóng tab / mất mạng → tự xóa phòng
+    Host.code=code;Host.ref=ref;Host.active=true;Host.lastSeq=-1;Host.phones=0;Host.drawing=false;Host.wasLive=false;
+    Host.lastSt=JSON.stringify(hostState());
+    ref.child('ev').on('child_added',onEv); ref.child('ev').on('child_changed',onEv);
+    ref.child('ph').on('value',s=>{const v=s.val();Host.phones=v?Object.keys(v).length:0;hostUI();});
+    Host.iv=setInterval(()=>publishState(false),1500);
+    hostUI();
+    return true;
+  }catch(e){
+    console.warn('[Pad]',e);
+    if(isPerm(e)){showSQLModal();showToast('⚠️ Cần thêm Rules cho exam_pad');}
+    else showToast('❌ Không tạo được bảng vẽ: '+(e&&e.message||e));
+    return false;
+  }finally{Host.starting=false;}
+}
+function onEv(snap){
+  const m=snap.val(); if(!m||typeof m.n!=='number'||m.n<=Host.lastSeq)return;
+  Host.lastSeq=m.n;
+  if(m.c)runCmd(m.c,m.v);
+  if(m.p)runPts(String(m.p));
+}
+function runCmd(c,v){
+  try{
+    if(c==='tool'&&TOOLS.includes(v)){
+      if(v==='pan'){if(S.tool!=='pan')togglePan();}else setTool(v);
+    }else if(c==='color'&&/^#[0-9a-f]{3,6}$/i.test(v)){
+      const el=[...document.querySelectorAll('.color-btn')].find(b=>(b.getAttribute('onclick')||'').includes("'"+v+"'"));
+      if(el)setColor(v,el);else S.color=v;
+    }else if(c==='size'){
+      const n=Math.max(1,Math.min(20,parseInt(v)||3));setSize(n);const sl=$('sizeSlider');if(sl)sl.value=n;
+    }else if(c==='undo'){undo();}
+    else if(c==='redo'){redo();}
+    else if(c==='zoom'){zoomStep(v>0?1:-1);}
+    else if(c==='fit'){fitToArea();}
+    else if(c==='page'){if(S.pages&&S.pages.length>1)changePage(v>0?1:-1);}
+  }catch(e){console.warn('[Pad cmd]',c,e);}
+  publishSoon();
+}
+function showCursor(sx,sy){
+  const c=$('pad-cursor');c.style.transform='translate('+sx+'px,'+sy+'px)';c.style.opacity='1';
+  clearTimeout(Host.curT);Host.curT=setTimeout(()=>{c.style.opacity='0';},900);
+}
+function runPts(str){
+  if(!app.classList.contains('active'))return;
+  const r=canvasArea.getBoundingClientRect(); if(r.width<2||r.height<2)return;
+  const parts=str.split('|');
+  for(let i=0;i<parts.length;i++){
+    const s=parts[i],t=s.charCodeAt(0);
+    if(t===85){hostUp();continue;}                           // 'U'
+    const k=s.indexOf(','); if(k<0)continue;
+    const nx=(+s.slice(1,k))/10000, ny=(+s.slice(k+1))/10000;
+    if(!isFinite(nx)||!isFinite(ny))continue;
+    const sx=r.left+nx*r.width, sy=r.top+ny*r.height, p=toCanvas(sx,sy);
+    if(t===68){                                              // 'D'
+      if(Host.drawing||TP.down||S.isDrawing)continue;        // đang vẽ bằng chuột → bỏ qua nét này
+      Host.drawing=true;onDown(p.x,p.y,sx,sy);showCursor(sx,sy);
+    }else if(t===77&&Host.drawing){                          // 'M'
+      onMove(p.x,p.y,sx,sy);showCursor(sx,sy);
+    }
+  }
+}
+function hostUp(){
+  if(!Host.drawing)return; Host.drawing=false;
+  try{onUp();}catch(e){console.warn(e);}
+  clearTimeout(Host.curT);Host.curT=setTimeout(()=>{$('pad-cursor').style.opacity='0';},350);
+}
+function hostUI(){
+  const b=$('pad-top-btn'),st=$('pad-status');
+  const live=Host.active&&Host.phones>0;
+  b.classList.toggle('live',live);b.classList.toggle('wait',Host.active&&!live);
+  b.title=live?'Bảng vẽ điện thoại: đã kết nối':Host.active?'Bảng vẽ điện thoại: đang chờ':'Dùng điện thoại làm bảng vẽ';
+  if(Host.active){
+    st.textContent=live?'✅ Đã kết nối '+Host.phones+' điện thoại':'⏳ Đang chờ điện thoại...';
+    st.classList.toggle('ok',live);
+  }
+  if(live&&!Host.wasLive){
+    showToast('📱 Điện thoại đã kết nối — vẽ trên điện thoại!');
+    if($('pad-modal').classList.contains('open'))setTimeout(hostClose,900);
+  }
+  if(!live&&Host.wasLive){hostUp();showToast('📱 Điện thoại đã ngắt kết nối');}
+  Host.wasLive=live;
+}
+function renderQR(link){
+  const el=$('pad-qr');el.innerHTML='';
+  if(typeof QRCode==='undefined'){el.style.cssText+='color:#333;font-size:11px;padding:14px';el.textContent='Không tải được mã QR — dùng link bên dưới';return;}
+  try{new QRCode(el,{text:link,width:176,height:176,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});}
+  catch(e){el.textContent='Không tạo được mã QR';}
+}
+async function hostOpen(){
+  if(!db){showToast('❌ Chưa kết nối Firebase');return;}
+  if(!Host.active){const ok=await hostStart();if(!ok)return;}
+  const link=padLink(Host.code);
+  $('pad-code').textContent=Host.code;
+  const ln=$('pad-link');ln.classList.remove('warn');ln.textContent=link;
+  if(location.protocol==='file:')       {ln.classList.add('warn');ln.textContent='⚠️ Trang đang mở từ file trên máy (file://) nên điện thoại không mở được link này. Hãy đưa file lên hosting (GitHub Pages, Netlify, Vercel...) rồi mở từ đó.';}
+  else if(/^(localhost|127\.|\[::1\])/.test(location.hostname)){ln.classList.add('warn');ln.textContent='⚠️ Đang mở bằng localhost — điện thoại không truy cập được. Dùng địa chỉ IP trong mạng LAN hoặc hosting. Link hiện tại: '+link;}
+  renderQR(link);hostUI();publishState(true);
+  $('pad-modal').classList.add('open');
+}
+function hostClose(){$('pad-modal').classList.remove('open');}
+async function hostStop(){
+  if(Host.active){
+    hostUp();
+    try{Host.ref.child('ev').off();Host.ref.child('ph').off();Host.ref.onDisconnect().cancel();await Host.ref.remove();}catch(e){}
+    clearInterval(Host.iv);Host.active=false;Host.code=null;Host.ref=null;Host.phones=0;Host.wasLive=false;
+    hostUI();showToast('⏹ Đã ngắt bảng vẽ điện thoại');
+  }
+  hostClose();
+}
+function hostCopy(){
+  if(!Host.code)return;
+  const t=padLink(Host.code);
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>showToast('📋 Đã copy link')).catch(()=>showToast('⚠️ Không copy được'));
+}
+window.addEventListener('beforeunload',()=>{try{if(Host.active)Host.ref.remove();}catch(e){}});
+
+/* ───────────── PHONE (điện thoại) ───────────── */
+const Ph={ref:null,code:null,on:false,n:0,buf:[],timer:0,ptr:null,lx:-1,ly:-1,stretch:false,wl:null,
+          st:{a:1.6,tool:'pen',color:'#ff4d6d',size:3,page:1,pages:1,app:true},drawnOnce:false,fade:0,tw:0,th:0,last:null,conn:null};
+const pad=$('pp-pad'),trail=$('pp-trail'),tctx=trail.getContext('2d'),root=$('pad-phone');
+
+function phSend(msg){
+  if(!Ph.ref)return; msg.n=++Ph.n;
+  Ph.ref.child('ev/'+(msg.n%RING)).set(msg).catch(e=>console.warn('[Pad send]',e));
+}
+function phFlush(){
+  clearTimeout(Ph.timer);Ph.timer=0;
+  if(!Ph.buf.length)return; const p=Ph.buf.join('|');Ph.buf=[];phSend({p});
+}
+function phPush(t,x,y){
+  Ph.buf.push(t==='U'?'U':t+x+','+y);
+  if(t==='U')phFlush();else if(!Ph.timer)Ph.timer=setTimeout(phFlush,FLUSH_MS);
+}
+function phCmd(c,v){phSend({c,v:v==null?0:v});}
+
+function phLayout(){
+  const stg=$('pp-stage'),W=stg.clientWidth-16,H=stg.clientHeight-16; if(W<=20||H<=20)return;
+  const a=Ph.stretch?W/H:(Ph.st.a||1.6);
+  let w=W,h=W/a; if(h>H){h=H;w=H*a;}
+  w=Math.floor(w);h=Math.floor(h);
+  pad.style.width=w+'px';pad.style.height=h+'px';
+  if(w!==Ph.tw||h!==Ph.th){
+    Ph.tw=w;Ph.th=h;const d=window.devicePixelRatio||1;
+    trail.width=Math.round(w*d);trail.height=Math.round(h*d);tctx.setTransform(d,0,0,d,0,0);
+  }
+  phHint();
+}
+function phHint(){
+  const h=$('pp-hint');let t='Vẽ ở đây → nét hiện trên máy tính';
+  if(Ph.st.app===false)t='Chờ máy tính mở bài thi...';
+  else if(innerHeight>innerWidth&&(Ph.st.a||1.6)>1.3)t+='\n(Xoay ngang điện thoại để vùng vẽ lớn hơn)';
+  h.textContent=t;h.style.whiteSpace='pre-line';
+  h.classList.toggle('gone',Ph.drawnOnce&&Ph.st.app!==false);
+}
+function phSyncUI(){
+  const s=Ph.st;
+  root.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===s.tool));
+  root.querySelectorAll('[data-color]').forEach(b=>b.classList.toggle('on',b.dataset.color.toLowerCase()===String(s.color).toLowerCase()));
+  const sz=$('pp-size');if(document.activeElement!==sz)sz.value=s.size;
+  $('pp-pg').textContent=(s.page||1)+'/'+(s.pages||1);
+  pad.classList.toggle('live',s.app!==false);
+  $('pp-ratio').classList.toggle('on',Ph.stretch);
+}
+function phNorm(e){
+  const r=pad.getBoundingClientRect();
+  const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
+  return {x:Math.round(x*10000),y:Math.round(y*10000),px:e.clientX-r.left,py:e.clientY-r.top};
+}
+function trailStyle(){
+  const s=Ph.st;
+  if(s.tool==='eraser'){tctx.strokeStyle='rgba(255,255,255,.28)';tctx.fillStyle='rgba(255,255,255,.28)';tctx.lineWidth=18;}
+  else if(s.tool==='pan'){tctx.strokeStyle='rgba(0,229,255,.5)';tctx.fillStyle='rgba(0,229,255,.5)';tctx.lineWidth=3;}
+  else{const c=(String(s.color).toLowerCase()==='#111')?'#e8e8e8':s.color;tctx.strokeStyle=c;tctx.fillStyle=c;tctx.lineWidth=Math.max(2,Math.min(10,1.5+s.size*.5));}
+  tctx.lineCap='round';tctx.lineJoin='round';
+}
+function trailDown(px,py){
+  clearTimeout(Ph.fade);trail.style.transition='none';trail.style.opacity='1';
+  tctx.clearRect(0,0,Ph.tw,Ph.th);trailStyle();
+  tctx.beginPath();tctx.arc(px,py,tctx.lineWidth/2,0,Math.PI*2);tctx.fill();Ph.last={x:px,y:py};
+}
+function trailMove(px,py){
+  if(!Ph.last)return;trailStyle();tctx.beginPath();tctx.moveTo(Ph.last.x,Ph.last.y);tctx.lineTo(px,py);tctx.stroke();Ph.last={x:px,y:py};
+}
+function trailUp(){
+  Ph.last=null;clearTimeout(Ph.fade);
+  Ph.fade=setTimeout(()=>{trail.style.transition='opacity .6s';trail.style.opacity='0';},250);
+}
+
+pad.addEventListener('pointerdown',e=>{
+  if(!Ph.on||Ph.ptr!==null)return;                         // chỉ nhận 1 ngón / bút đầu tiên (chặn lòng bàn tay)
+  e.preventDefault();Ph.ptr=e.pointerId;try{pad.setPointerCapture(e.pointerId);}catch(_){}
+  const q=phNorm(e);Ph.lx=q.x;Ph.ly=q.y;phPush('D',q.x,q.y);trailDown(q.px,q.py);
+  if(!Ph.drawnOnce){Ph.drawnOnce=true;phHint();}
+});
+pad.addEventListener('pointermove',e=>{
+  if(e.pointerId!==Ph.ptr)return;e.preventDefault();
+  const list=(e.getCoalescedEvents&&e.getCoalescedEvents())||[];const evs=list.length?list:[e];
+  for(const ev of evs){
+    const q=phNorm(ev);if(q.x===Ph.lx&&q.y===Ph.ly)continue;
+    Ph.lx=q.x;Ph.ly=q.y;phPush('M',q.x,q.y);trailMove(q.px,q.py);
+  }
+});
+function phUp(e){
+  if(e.pointerId!==Ph.ptr)return;
+  try{pad.releasePointerCapture(e.pointerId);}catch(_){}
+  Ph.ptr=null;phPush('U');trailUp();
+}
+pad.addEventListener('pointerup',phUp);
+pad.addEventListener('pointercancel',phUp);
+pad.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* thanh công cụ */
+root.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>{Ph.st.tool=b.dataset.tool;phSyncUI();phCmd('tool',b.dataset.tool);}));
+root.querySelectorAll('[data-color]').forEach(b=>b.addEventListener('click',()=>{
+  Ph.st.color=b.dataset.color;
+  if(Ph.st.tool!=='pen'){Ph.st.tool='pen';phCmd('tool','pen');}   // chọn màu → tự về bút
+  phSyncUI();phCmd('color',b.dataset.color);
+}));
+root.querySelectorAll('[data-cmd]').forEach(b=>b.addEventListener('click',()=>phCmd(b.dataset.cmd,b.dataset.v?+b.dataset.v:0)));
+let _szT=0;$('pp-size').addEventListener('input',e=>{const v=+e.target.value;Ph.st.size=v;clearTimeout(_szT);_szT=setTimeout(()=>phCmd('size',v),80);});
+$('pp-ratio').addEventListener('click',()=>{Ph.stretch=!Ph.stretch;phLayout();phSyncUI();});
+$('pp-full').addEventListener('click',()=>{try{requestFullscreen();tryLockLandscape();}catch(_){}setTimeout(phLayout,300);});
+$('pp-close').addEventListener('click',()=>{phDisconnect();phGate('Đã ngắt kết nối.');});
+
+/* kết nối / ngắt */
+function phMsg(t){$('pp-msg').textContent=t||'';}
+function phGate(msg,code){
+  root.classList.add('open');root.classList.remove('live');
+  if(code!=null)$('pp-code').value=code;
+  phMsg(msg||'');
+}
+function onPhState(snap){
+  const v=snap.val();if(!v)return;
+  Ph.st=Object.assign({},Ph.st,v);phLayout();phSyncUI();
+}
+function phDisconnect(){
+  Ph.on=false;phFlush();
+  try{
+    if(Ph.ref){Ph.ref.child('st').off();Ph.ref.child('host').off();Ph.ref.child('ph/'+CLIENT_ID).remove();}
+    if(Ph.conn)Ph.conn.off();
+  }catch(e){}
+  try{if(Ph.wl)Ph.wl.release();}catch(e){}
+  Ph.ref=null;Ph.code=null;Ph.conn=null;Ph.wl=null;Ph.ptr=null;root.classList.remove('live');
+}
+async function phConnect(raw){
+  const code=String(raw||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(code.length!==6){phMsg('Mã gồm 6 ký tự.');return;}
+  if(!db){phMsg('❌ Không tải được Firebase.');return;}
+  try{requestFullscreen();tryLockLandscape();}catch(_){}
+  phMsg('Đang kết nối...');
+  const ref=db.ref('exam_pad/'+code);
+  try{
+    const h=await withTimeout(ref.child('host').get(),10000);
+    if(!h.exists()){phMsg('Không tìm thấy mã này. Hãy bấm 📱 trên máy tính để lấy mã mới.');return;}
+  }catch(e){
+    phMsg(isPerm(e)?'⚠️ Firebase chưa cho phép exam_pad. Thêm Rules cho exam_pad (xem hướng dẫn).':'❌ Không kết nối được: '+(e&&e.message||e));
+    return;
+  }
+  phDisconnect();
+  Ph.ref=ref;Ph.code=code;Ph.on=true;Ph.n=Date.now();Ph.drawnOnce=false;Ph.buf=[];
+  const me=ref.child('ph/'+CLIENT_ID);
+  Ph.conn=db.ref('.info/connected');
+  Ph.conn.on('value',s=>{
+    const ok=!!s.val();$('pp-dot').classList.toggle('ok',ok);
+    if(ok&&Ph.on){me.set(Date.now()).catch(()=>{});me.onDisconnect().remove();}
+  });
+  ref.child('st').on('value',onPhState);
+  ref.child('host').on('value',s=>{if(Ph.on&&!s.exists()){phDisconnect();phGate('Máy tính đã ngắt bảng vẽ.');}});
+  phMsg('');root.classList.add('live');
+  requestAnimationFrame(()=>{phLayout();phSyncUI();});setTimeout(phLayout,300);
+  try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>{Ph.wl=l;}).catch(()=>{});}catch(_){}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&Ph.on&&navigator.wakeLock&&!Ph.wl)navigator.wakeLock.request('screen').then(l=>{Ph.wl=l;l.addEventListener('release',()=>{Ph.wl=null;});}).catch(()=>{});
+});
+window.addEventListener('resize',()=>{if(Ph.on)setTimeout(phLayout,100);});
+window.addEventListener('orientationchange',()=>{if(Ph.on)setTimeout(phLayout,350);});
+$('pp-go').addEventListener('click',()=>phConnect($('pp-code').value));
+$('pp-code').addEventListener('keydown',e=>{if(e.key==='Enter')phConnect($('pp-code').value);});
+$('pp-code').addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');});
+$('pp-exit').addEventListener('click',()=>{
+  phDisconnect();
+  if(window.__PAD_PHONE__){location.replace(location.href.split(/[?#]/)[0]);}   // bỏ ?pad= → về ExamDraw bình thường
+  else root.classList.remove('open');
+});
+window.addEventListener('pagehide',()=>{try{if(Ph.ref)Ph.ref.child('ph/'+CLIENT_ID).remove();}catch(e){}});
+
+/* mở từ trang chủ trên điện thoại */
+function openGate(){phGate('');}
+
+/* mở bằng link/QR (?pad=MÃ): bỏ màn hình mở đầu + trang chủ, vào thẳng màn hình kết nối */
+if(window.__PAD_PHONE__){
+  const ov=$('start-overlay');if(ov)ov.remove();
+  const us=$('upload-screen');if(us)us.style.display='none';
+  const hv=$('home-bg-video');if(hv){try{hv.pause();}catch(_){}}
+  phGate('',window.__PAD_PHONE__);
+}
+
+window.PadHost={open:hostOpen,close:hostClose,stop:hostStop,copyLink:hostCopy};
+window.PadPhone={openGate};
+})();
 </script>
 </body>
 </html>
