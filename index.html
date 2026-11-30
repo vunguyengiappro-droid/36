@@ -281,6 +281,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
 #pad-phone{overflow-y:auto;-webkit-overflow-scrolling:touch}
 #pad-phone.live{overflow:hidden}
 #pp-code{text-transform:uppercase}
+#pp-hist{display:flex;flex-direction:column;gap:6px}
+#pp-hist .hl{font-size:11px;color:var(--muted);text-align:left}
+#pp-hist .hr{display:flex;gap:6px}
+#pp-hist .hr button:first-child{flex:1;text-align:left;padding:10px 12px}
+#pp-hist .hr button:last-child{flex:none;width:42px;padding:10px 0}
 @media (max-height:460px){.pp-gate{gap:6px;padding:6px}.pp-gate .pp-sub{display:none}#pp-code{padding:8px;font-size:20px}}
 @media (pointer:coarse){#toolbar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:#080b14!important}}
 #bg-canvas{display:block}
@@ -1056,6 +1061,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     <div class="pp-sub">Trên máy tính bấm nút <b>📱</b> (góc trên bên phải) để lấy mã, rồi nhập vào đây — hoặc quét mã QR.</div>
     <input id="pp-code" enterkeyhint="go" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="MÃ 6 KÝ TỰ" inputmode="text">
     <button class="pp-btn pri" id="pp-go">KẾT NỐI</button>
+    <div id="pp-hist"></div>
     <div id="pp-msg"></div>
     <button class="pp-btn" id="pp-exit">← Quay lại ExamDraw</button>
   </div>
@@ -4418,12 +4424,13 @@ async function hostStart(){
   try{
     let code='',ref=null;
     for(let i=0;i<3;i++){                                   // tránh trùng mã
-      code=randId(6); ref=db.ref('exam_pad/'+code);
+      code=(i===0&&localStorage.getItem('pad_host_code'))||randId(6); if(!/^[A-Z0-9]{6}$/i.test(code))code=randId(6); ref=db.ref('exam_pad/'+code);
       const ex=await withTimeout(ref.child('host').get(),10000);
       if(!ex.exists())break; if(i===2)throw new Error('Không tạo được mã');
     }
     await withTimeout(ref.set({host:CLIENT_ID,ts:firebase.database.ServerValue.TIMESTAMP,st:hostState()}),10000);
     ref.onDisconnect().remove();                            // đóng tab / mất mạng → tự xóa phòng
+    try{localStorage.setItem('pad_host_code',code);}catch(_){}
     Host.code=code;Host.ref=ref;Host.active=true;Host.lastSeq=-1;Host.phones=0;Host.drawing=false;Host.wasLive=false;
     Host.lastSt=JSON.stringify(hostState());
     ref.child('ev').on('child_added',onEv); ref.child('ev').on('child_changed',onEv);
@@ -4778,10 +4785,26 @@ $('pp-close').addEventListener('click',()=>{phDisconnect();phGate('Đã ngắt k
 
 /* kết nối / ngắt */
 function phMsg(t){$('pp-msg').textContent=t||'';}
+const PP_HK='pp_hist';
+function phHistGet(){try{return JSON.parse(localStorage.getItem(PP_HK)||'[]').filter(x=>x&&/^[A-Z0-9]{6}$/.test(x.c));}catch(e){return[];}}
+function phHistPut(a){try{localStorage.setItem(PP_HK,JSON.stringify(a.slice(0,5)));}catch(e){}}
+function phHistSave(c){phHistPut([{c,t:Date.now()}].concat(phHistGet().filter(x=>x.c!==c)));}
+function phHistDel(c){phHistPut(phHistGet().filter(x=>x.c!==c));phHistRender();}
+function phAgo(t){const m=Math.floor((Date.now()-t)/6e4);return m<1?'vừa xong':m<60?m+' phút trước':m<1440?Math.floor(m/60)+' giờ trước':Math.floor(m/1440)+' ngày trước';}
+function phHistRender(){
+  const box=$('pp-hist'),a=phHistGet();box.textContent='';if(!a.length)return;
+  const l=document.createElement('div');l.className='hl';l.textContent='Đã kết nối gần đây — chạm để kết nối lại:';box.appendChild(l);
+  a.forEach(x=>{
+    const r=document.createElement('div');r.className='hr';
+    const b=document.createElement('button');b.className='pp-btn';b.textContent='⚡ '+x.c+' · '+phAgo(x.t);b.onclick=()=>{$('pp-code').value=x.c;phConnect(x.c);};
+    const d=document.createElement('button');d.className='pp-btn';d.textContent='✕';d.title='Xóa khỏi lịch sử';d.onclick=()=>phHistDel(x.c);
+    r.appendChild(b);r.appendChild(d);box.appendChild(r);
+  });
+}
 function phGate(msg,code){
   root.classList.add('open');root.classList.remove('live');
   if(code!=null)$('pp-code').value=code;
-  phMsg(msg||'');
+  phHistRender();phMsg(msg||'');
 }
 function onPhState(snap){
   const v=snap.val();if(!v)return;
@@ -4806,7 +4829,7 @@ async function phConnect(raw){
   const ref=db.ref('exam_pad/'+code);
   try{
     const h=await withTimeout(ref.child('host').get(),10000);
-    if(!h.exists()){phMsg('Không tìm thấy mã này. Hãy bấm 📱 trên máy tính để lấy mã mới.');return;}
+    if(!h.exists()){phMsg('Không tìm thấy mã này (máy tính đã đóng bảng vẽ). Hãy bấm 📱 trên máy tính rồi thử lại.');phHistDel(code);return;}
   }catch(e){
     phMsg(isPerm(e)?'⚠️ Firebase chưa cho phép exam_pad. Thêm Rules cho exam_pad (xem hướng dẫn).':'❌ Không kết nối được: '+(e&&e.message||e));
     return;
@@ -4823,7 +4846,7 @@ async function phConnect(raw){
   ref.child('bg').on('value',s=>{const v=s.val();if(v&&v.u){Ph.hasBg=true;bgImg.src=v.u;bgImg.classList.toggle('show',Ph.bgOn);phLines();phHint();}else{Ph.hasBg=false;bgImg.classList.remove('show');phLines();}});
   phCmd('bg',Ph.bgOn?1:0);
   ref.child('host').on('value',s=>{if(Ph.on&&!s.exists()){phDisconnect();phGate('Máy tính đã ngắt bảng vẽ.');}});
-  phMsg('');root.classList.add('live');
+  phMsg('');root.classList.add('live');phHistSave(code);
   requestAnimationFrame(()=>{phLayout();phSyncUI();});setTimeout(phLayout,300);
   try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>{Ph.wl=l;}).catch(()=>{});}catch(_){}
 }
@@ -4832,13 +4855,14 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('resize',()=>{if(Ph.on)setTimeout(phLayout,100);});
 window.addEventListener('orientationchange',()=>{if(Ph.on)setTimeout(phLayout,350);});
-$('pp-go').addEventListener('click',()=>phConnect($('pp-code').value));
+$('pp-go').addEventListener('click',()=>phConnect($('pp-code').value||(phHistGet()[0]||{}).c));
 $('pp-code').addEventListener('keydown',e=>{if(e.key==='Enter')phConnect($('pp-code').value);});
 {const pc=$('pp-code');   // không ghi đè giá trị khi bàn phím đang soạn chữ (nguyên nhân gõ bị mất), bàn phím bật lên thì cuộn ô nhập vào giữa
 const clean=()=>{const v=pc.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);if(v!==pc.value)pc.value=v;};
 pc.addEventListener('input',e=>{if(!e.isComposing)clean();});
 pc.addEventListener('compositionend',()=>setTimeout(clean,0));
-pc.addEventListener('focus',()=>setTimeout(()=>{try{pc.scrollIntoView({block:'center'});}catch(_){}} ,350));}
+pc.addEventListener('focus',()=>setTimeout(()=>{try{pc.select();}catch(_){}try{pc.scrollIntoView({block:'center'});}catch(_){}} ,350));}
+{const h0=phHistGet()[0];if(h0&&!$('pp-code').value)$('pp-code').value=h0.c;phHistRender();}
 $('pp-exit').addEventListener('click',()=>{
   phDisconnect();
   if(window.__PAD_PHONE__){location.replace(location.href.split(/[?#]/)[0]);}   // bỏ ?pad= → về ExamDraw bình thường
