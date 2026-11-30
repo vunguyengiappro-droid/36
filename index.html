@@ -4617,6 +4617,60 @@ window.addEventListener('beforeunload',()=>{try{if(Host.active)Host.ref.remove()
 const Ph={bgOn:true,hasBg:false,ref:null,code:null,on:false,n:0,buf:[],timer:0,ptr:null,lx:-1,ly:-1,stretch:false,wl:null,
           st:{a:1.6,tool:'pen',color:'#ff4d6d',size:3,page:1,pages:1,app:true},drawnOnce:false,fade:0,tw:0,th:0,last:null,conn:null};
 const Pp={on:false,r0:0,rv:14,ar:-1,z:2,s:false,zm:1,c0:0};   // zm = phóng to dòng, c0 = lệch ngang (0..1-1/zm)   // chế độ GIẤY: tờ kẻ 36 dòng (0,25in) như file Word
+/* ── TỰ XUỐNG DÒNG ỔN ĐỊNH ──
+   Trước đây: dòng đang viết = dòng nơi ĐẶT BÚT của nét cuối → dấu nặng/dấu chấm/đuôi chữ (nằm dưới kẻ) làm nhảy sang dòng dưới.
+   Giờ: mỗi nét bỏ 1 phiếu cho dòng chứa PHẦN GIỮA của nét, nét càng dài phiếu càng nặng (chấm, dấu ≈ 0); dòng nhiều phiếu nhất mới là dòng đang viết.
+   Xuống dòng chỉ chạy sau WRAP_MS ms bút nằm yên (bút hạ lại thì huỷ → kịp viết dấu), và không chạy khi nét bị ngắt bởi ngón thứ 2 / pointercancel. */
+const WRAP_MS=420;
+const Wv={v:[],pg:0,edge:false,mn:9,mx:-9,n:0,t:0};
+function wvReset(){Wv.v=[];Wv.edge=false;Wv.mn=9;Wv.mx=-9;Wv.n=0;clearTimeout(Wv.t);Wv.t=0;}
+function wvTop(){const v=Wv.v;if(!v.length)return -1;const s={};
+  v.forEach((e,i)=>{s[e.k]=(s[e.k]||0)+e.w*Math.pow(.85,v.length-1-i);});
+  let b=-1,bw=-1;for(const k in s)if(s[k]>bw){bw=s[k];b=+k;}return b;}
+function wvLive(){return Wv.pg===phPg()?wvTop():-1;}
+function wvAdd(k,w){
+  if(Wv.pg!==phPg()){wvReset();Wv.pg=phPg();}
+  const v=Wv.v,top=wvTop(),p=v[v.length-1];
+  if(top>=0&&Math.abs(k-top)>=2)v.length=0;                                   // nhảy xa ≥2 dòng → đã sang chỗ khác
+  else if(top>=0&&k!==top&&p&&p.k===k&&w>=.3&&p.w>=.3)v.splice(0,v.length-1);  // 2 nét lớn liên tiếp ở dòng khác → đổi dòng
+  v.push({k:k,w:w});if(v.length>10)v.shift();
+}
+/* chế độ GIẤY: ghi 1 nét xong vào phiếu, nhớ đã chạm mép phải chưa, hẹn xuống dòng */
+function ppWNote(c){
+  const P=c.p,n=P.length;if(!n)return;
+  let mnx=9,mxx=-9,len=0,pv=null;const ys=[];
+  for(const q of P){const xf=Pp.c0+q[0]/Pp.zm,R=Pp.r0+q[1]*Pp.rv;
+    if(xf<mnx)mnx=xf;if(xf>mxx)mxx=xf;ys.push(R);
+    if(pv)len+=Math.hypot((xf-pv[0])*30,R-pv[1]);pv=[xf,R];}       // 1 chiều ngang tờ giấy = 30 dòng
+  ys.sort((a,b)=>a-b);
+  wvAdd(Math.floor(ys[n>>1]),Math.min(4,len)+.05);
+  Wv.mn=Math.min(Wv.mn,mnx);Wv.mx=Math.max(Wv.mx,mxx);Wv.n++;
+  if(mxx>=.93)Wv.edge=true;
+  const t=wvTop();if(t>=0)Pp.ar=t;
+  clearTimeout(Wv.t);Wv.t=0;if(Wv.edge)Wv.t=setTimeout(ppWrap,WRAP_MS);
+  ppLines();
+}
+function ppWrap(){
+  Wv.t=0;if(!Pp.on||!Wv.edge||Ph.cur||Ph.ptr!==null)return;
+  if(Wv.pg!==phPg()){wvReset();return;}
+  const N=Ph.st.pr||0,row=wvTop(),full=Wv.mx-Wv.mn>=.25;     // phải có chữ thật trên dòng, không phải chạm bừa ở mép
+  Wv.edge=false;
+  if(!full||row<0||row+1>=N)return;
+  wvReset();
+  ppView(Pp.zm,0,row);Pp.ar=Math.min(N-1,row+1);ppLines();    // dòng vừa viết lên đầu, dòng kế ngay dưới
+}
+/* chế độ thường: ghi nét vào phiếu theo dòng kẻ (khoá = số thứ tự dòng toàn cục) */
+function phNote(c){
+  const ln=Ph.st.ln;if(!ln||!ln.l||!ln.l.length)return;
+  const L=ln.l.slice().sort((a,b)=>a-b),P=c.p,n=P.length,ys=P.map(q=>q[1]).sort((a,b)=>a-b),med=ys[n>>1];
+  let i=-1;for(let j=0;j<L.length;j++)if(L[j]>=med-.003){i=j;break;}
+  if(i<0)return;
+  let len=0;for(let j=1;j<n;j++)len+=Math.hypot((P[j][0]-P[j-1][0])*Ph.tw,(P[j][1]-P[j-1][1])*Ph.th);
+  const gap=Math.max(1,(L.length>1?(L[1]-L[0]):.05)*Ph.th);
+  wvAdd((ln.f||0)+i,Math.min(4,len/gap)+.05);
+  const t=wvTop(),k=t-(ln.f||0);if(k>=0&&k<L.length){Ph.ay=L[k];phLines();}
+}
+function phAutoNL(){Wv.t=0;if(Pp.on||!Wv.edge||Ph.cur||Ph.ptr!==null)return;Wv.edge=false;phNewLine();}
 /* thanh kéo dọc bên cạnh (chỉ hiện ở chế độ GIẤY) */
 (function(){const st=document.createElement('style');st.textContent='html,body{overscroll-behavior:none}#pad-phone{overscroll-behavior:none}.pp-stage{position:relative}#pp-sb{position:absolute;right:2px;top:8px;bottom:8px;width:20px;border-radius:10px;background:rgba(255,255,255,.1);display:none;touch-action:none;z-index:5}#pp-sb i{position:absolute;left:1px;right:1px;top:0;border-radius:9px;background:var(--accent);opacity:.85}';document.head.appendChild(st);
 st.textContent+='#pad-phone.paper #pp-nl,#pad-phone.paper #pp-au,#pad-phone.paper #pp-zm,#pad-phone.paper #pp-zp,#pad-phone.paper [data-cmd="zoom"],#pad-phone.paper [data-cmd="fit"],#pad-phone.paper [data-cmd="addline"],#pad-phone.paper [data-cmd="page"],#pad-phone.paper #pp-pg{display:none}#pp-menu{display:none;position:fixed;left:4px;top:calc(4px + env(safe-area-inset-top));width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:rgba(20,28,45,.88);color:var(--text);font-size:18px;z-index:60;cursor:pointer}#pad-phone.compact.live #pp-menu{display:block}#pad-phone.compact .pp-bar{display:none}#pad-phone.compact.bar-open .pp-bar{display:flex;position:fixed;left:0;right:0;top:0;z-index:50;padding-left:46px;background:var(--surface);box-shadow:0 6px 20px rgba(0,0,0,.6)}#pad-phone.paper .pp-stage{padding:3px max(4px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));justify-content:flex-start}';
@@ -4774,26 +4828,41 @@ function phDrop(){            // bỏ nét đang vẽ (ngón thứ 2 chạm tớ
   const l=phList(),k=l.indexOf(c);if(k>=0)l.splice(k,1);phRepaint();
 }
 function trailDown(px,py){
+  clearTimeout(Wv.t);Wv.t=0;   // bút hạ lại → huỷ hẹn xuống dòng (đang viết dấu, nét tiếp theo của chữ…)
   Ph.r=phRect();trail.style.opacity='1';
   const t=Ph.st.tool;if(t!=='pen'&&t!=='eraser'){Ph.cur=null;return;}   // bàn tay / chọn / khoanh: không để lại nét
   const c=(String(Ph.st.color).toLowerCase()==='#111')?'#e8e8e8':Ph.st.color;
   const cur={t,c,w:t==='eraser'?18:Math.max(2,Math.min(10,1.5+Ph.st.size*.5)),p:[[Ph.ox+px/Ph.tw/Ph.Z,Ph.oy+py/Ph.th/Ph.Z]],d:1,te:0};
-  Ph.cur=cur;phList().push(cur);Ph.rd[phPg()]=[];phPaint(cur,1,0,false);Ph.ay=cur.p[0][1];if(Pp.on)Pp.ar=Math.floor(Pp.r0+Ph.ay*Pp.rv);phLines();
+  Ph.cur=cur;phList().push(cur);Ph.rd[phPg()]=[];phPaint(cur,1,0,false);Ph.ay=cur.p[0][1];
+  {const t=wvLive();   // đã có phiếu → giữ dòng đang viết, không nhảy theo điểm đặt bút
+   if(Pp.on)Pp.ar=t>=0?t:Math.floor(Pp.r0+Ph.ay*Pp.rv);
+   else if(t>=0){const ln=Ph.st.ln;if(ln&&ln.l){const L=ln.l.slice().sort((a,b)=>a-b),k=t-(ln.f||0);if(k>=0&&k<L.length)Ph.ay=L[k];}}}
+  phLines();
 }
 function trailMove(px,py){
   const c=Ph.cur;if(!c)return;
   c.p.push([Ph.ox+px/Ph.tw/Ph.Z,Ph.oy+py/Ph.th/Ph.Z]);if(!Ph.raf)Ph.raf=requestAnimationFrame(()=>phFlushPaint(false));
 }
-function trailUp(){
+function trailUp(cancel){
   if(Ph.raf){cancelAnimationFrame(Ph.raf);Ph.raf=0;}
   phFlushPaint(true);const c=Ph.cur;Ph.cur=null;
-  if(c){c.te=Date.now();
-    if(Pp.on&&c.t==='pen'){const q=c.p[c.p.length-1],xf=Pp.c0+q[0]/Pp.zm,N=Ph.st.pr||0;
-      if(xf>=0.95&&Pp.ar>=0&&Pp.ar+1<N)ppView(Pp.zm,0,Pp.ar);          // hết dòng trên máy tính → về đầu dòng kế (dòng mới luôn nằm đúng 1 chỗ, dòng vừa viết ở ngay trên)
-      else if(Pp.zm>1&&q[0]>0.7&&Pp.c0<1-1/Pp.zm)ppView(Pp.zm,Pp.c0+(q[0]-0.2)/Pp.zm,Pp.r0);}   // gần mép phải → dịch sang phải theo nét viết
-    else if(Ph.auto&&c.t==='pen'&&Ph.st.ln&&c.p.length>1){const q=c.p[c.p.length-1],ln=Ph.st.ln;
-      if(ln.l&&ln.l.length>1&&ln.x1-q[0]<0.03)setTimeout(phNewLine,150);   // viết tới cuối dòng → tự xuống dòng kế
-      else if(q[0]>Ph.ox+0.72/Ph.Z)phView((Ph.ox+0.25/Ph.Z)-q[0],0,1,0.5,0.5);}}
+  if(!c)return;
+  c.te=Date.now();
+  if(cancel||c.t!=='pen')return;      // nét bị ngắt (ngón thứ 2 / pointercancel) → không tính, không tự xuống dòng
+  const q=c.p[c.p.length-1];
+  if(Pp.on){
+    ppWNote(c);                        // ghi phiếu + hẹn xuống dòng nếu đã chạm mép phải (chạy sau WRAP_MS)
+    if(!Wv.edge&&Pp.zm>1&&q[0]>0.7&&Pp.c0<1-1/Pp.zm)ppView(Pp.zm,Pp.c0+(q[0]-0.2)/Pp.zm,Pp.r0);   // gần mép phải → dịch sang phải theo nét viết
+  }else if(Ph.st.ln&&c.p.length>1){
+    const ln=Ph.st.ln;phNote(c);
+    if(Ph.auto){
+      let mx=-9;for(const a of c.p)if(a[0]>mx)mx=a[0];
+      if(ln.l&&ln.l.length>1&&ln.x1-mx<0.03)Wv.edge=true;                 // viết tới cuối dòng
+      clearTimeout(Wv.t);Wv.t=0;
+      if(Wv.edge)Wv.t=setTimeout(phAutoNL,WRAP_MS);
+      else if(q[0]>Ph.ox+0.72/Ph.Z)phView((Ph.ox+0.25/Ph.Z)-q[0],0,1,0.5,0.5);
+    }
+  }
 }
 
 /* ── cảm ứng: 1 ngón = vẽ • 2 ngón = kéo trang + zoom trên máy tính ── */
@@ -4814,12 +4883,19 @@ function phView(dx,dy,z,cx,cy){
 }
 /* ↵ xuống dòng: dòng kế tiếp được kéo lên đúng chỗ dòng đang viết, đầu dòng về mép trái cửa sổ */
 function phNewLine(){
-  const ln=Ph.st.ln;if(!ln||!ln.l||ln.l.length<2){showToast&&0;return;}
-  const L=ln.l.slice().sort((a,b)=>a-b),cs=phList().slice(-1)[0];
-  const ref=cs&&cs.p.length?cs.p[cs.p.length-1][1]:(Ph.oy+0.5/Ph.Z);
-  let k=0;for(let i=1;i<L.length;i++)if(Math.abs(L[i]-ref)<Math.abs(L[k]-ref))k=i;
+  const ln=Ph.st.ln;if(!ln||!ln.l||ln.l.length<2)return;
+  const L=ln.l.slice().sort((a,b)=>a-b);
+  let k=-1;const t=wvLive();
+  if(t>=0){const kk=t-(ln.f||0);if(kk>=0&&kk<L.length)k=kk;}               // dòng nhiều phiếu nhất
+  if(k<0){                                                                  // chưa có phiếu: dòng kẻ đầu tiên nằm dưới nét cuối (cùng quy tắc với vạch sáng xanh)
+    const cs=phList().slice(-1)[0],ref=cs&&cs.p.length?cs.p[cs.p.length-1][1]:(Ph.oy+0.5/Ph.Z);
+    let b=9;for(let i=0;i<L.length;i++)if(L[i]>=ref-.003&&L[i]<b){b=L[i];k=i;}
+    if(k<0)k=L.length-1;
+  }
   const cur=L[k],next=L[Math.min(k+1,L.length-1)];
+  wvReset();
   phView((Ph.ox+0.08/Ph.Z)-ln.x0,cur-next,1,0.5,0.5);
+  const L2=ln.l.slice().sort((a,b)=>a-b);Ph.ay=L2[Math.min(k+1,L2.length-1)];phLines();
 }
 function gFlush(){
   if(Pp.on){const g=Ph.gest,p=gPair();if(!g||!p)return;const r=phRect();if(r.width<10||r.height<10)return;
@@ -4840,7 +4916,7 @@ pad.addEventListener('pointerdown',e=>{
   Ph.pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(Ph.pts.size>=2){
     if(Ph.hold){clearTimeout(Ph.hold.t);Ph.hold=null;Ph.ptr=null;phDrop();}   // chưa kịp gửi → hủy hẳn
-    else if(Ph.ptr!==null){Ph.ptr=null;phPush('U');trailUp();}      // ngón thứ 2 chạm → ngắt nét đang vẽ
+    else if(Ph.ptr!==null){Ph.ptr=null;phPush('U');trailUp(true);}      // ngón thứ 2 chạm → ngắt nét đang vẽ
     Ph.block=true;if(!Ph.gest)Ph.gest=gPair();return;
   }
   if(Ph.block||Ph.ptr!==null)return;
@@ -4858,17 +4934,17 @@ pad.addEventListener('pointermove',e=>{
     Ph.lx=q.x;Ph.ly=q.y;if(Ph.hold)Ph.hold.pts.push(q);else phPush('M',q.x,q.y);trailMove(q.px,q.py);
   }
 });
-function phUp(e){
+function phUp(e,cancel){
   if(Ph.gest&&Ph.pts.size>=2)gFlush();
   Ph.pts.delete(e.pointerId);
   if(Ph.pts.size<2)Ph.gest=null;
   if(Ph.pts.size===0)Ph.block=false;
   if(e.pointerId!==Ph.ptr)return;
   try{pad.releasePointerCapture(e.pointerId);}catch(_){}
-  phRelease();Ph.ptr=null;phPush('U');trailUp();
+  phRelease();Ph.ptr=null;phPush('U');trailUp(!!cancel);
 }
 pad.addEventListener('pointerup',phUp);
-pad.addEventListener('pointercancel',phUp);
+pad.addEventListener('pointercancel',e=>phUp(e,true));
 pad.addEventListener('contextmenu',e=>e.preventDefault());
 
 /* thanh công cụ */
@@ -4879,7 +4955,7 @@ root.querySelectorAll('[data-color]').forEach(b=>b.addEventListener('click',()=>
   phSyncUI();phCmd('color',b.dataset.color);
 }));
 root.querySelectorAll('[data-cmd]').forEach(b=>b.addEventListener('click',()=>{
-  const c=b.dataset.cmd,pg=phPg();
+  const c=b.dataset.cmd,pg=phPg();wvReset();
   if(c==='undo'){const l=phList(),x=l.pop();if(x){(Ph.rd[pg]||(Ph.rd[pg]=[])).push(x);phRepaint();}}
   else if(c==='redo'){const r=Ph.rd[pg]||[],x=r.pop();if(x){phList().push(x);phRepaint();}}
   phCmd(c,b.dataset.v?+b.dataset.v:0);
@@ -4900,7 +4976,7 @@ $('pp-full').addEventListener('click',()=>{try{requestFullscreen();tryLockLandsc
 $('pp-close').addEventListener('click',()=>{phDisconnect();phGate('Đã ngắt kết nối.');});
 
 $('pp-paper').addEventListener('click',()=>{
-  Pp.on=!Pp.on;$('pp-paper').classList.toggle('on',Pp.on);
+  wvReset();Pp.on=!Pp.on;$('pp-paper').classList.toggle('on',Pp.on);
   if(Pp.on){Pp.z=Ph.Z;Pp.s=Ph.stretch;Ph.stretch=true;phSetZ(1);Pp.r0=0;Pp.ar=-1;Pp.zm=1;Pp.c0=0;}
   else{Ph.stretch=Pp.s;phSetZ(Pp.z||2);}
   root.classList.toggle('paper',Pp.on);ppBarTidy();root.classList.remove('bar-open');
