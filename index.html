@@ -1956,20 +1956,12 @@ const uploadScreen= document.getElementById('upload-screen');
   const a=new Audio(MUSIC_URL);
   a.loop=true; a.preload='auto'; a.volume=0.6; a.setAttribute('playsinline','');
   let started=false;
-  const onHome=()=>uploadScreen.style.display!=='none';
-  const padOpen=()=>{const e=document.getElementById('pad-phone');return !!(e&&e.classList.contains('open'));};   // đang ở chế độ viết lên máy tính (điện thoại)
-  let deliberate=false;                                   // true = mình chủ động dừng (vào làm bài…), false = trình duyệt tự dừng
-  const want=()=>started&&onHome();
-  const play=()=>{ if(!want()||(document.hidden&&!padOpen())) return; deliberate=false; const p=a.play(); if(p&&p.catch)p.catch(()=>{}); };
-  const stop=()=>{ deliberate=true; a.pause(); };
-  // Chế độ viết lên máy tính: vào toàn màn hình / khoá xoay ngang / đổi kích thước dễ làm trình duyệt tự dừng nhạc → tự phát lại
-  let retry=0;
-  a.addEventListener('play',()=>{ retry=0; });
-  a.addEventListener('pause',()=>{ if(!deliberate&&want()&&!a.ended&&retry<6){ retry++; setTimeout(()=>{ if(!deliberate&&want()&&a.paused)play(); },250); } });
-  const nudge=()=>{ [300,900,2000].forEach(t=>setTimeout(()=>{ if(want()&&a.paused&&!deliberate)play(); },t)); };
-  ['fullscreenchange','webkitfullscreenchange','orientationchange','resize'].forEach(ev=>window.addEventListener(ev,nudge));
-  document.addEventListener('fullscreenchange',nudge);
-  window.__resumeMusic=nudge;
+  const padEl=document.getElementById('pad-phone');
+  const onHome=()=>uploadScreen.style.display!=='none'&&!app.classList.contains('active');
+  const padOpen=()=>!!(padEl&&padEl.classList.contains('open'));      // đang ở chế độ viết lên máy tính (bảng vẽ điện thoại)
+  const want=()=>started&&onHome()&&!padOpen()&&!document.hidden;    // chỉ phát ở trang chủ; vào làm bài / bảng vẽ thì dừng
+  const play=()=>{ if(!want()) return; const p=a.play(); if(p&&p.catch)p.catch(()=>{}); };
+  const sync=()=>{ if(want()){ if(a.paused)play(); } else if(!a.paused) a.pause(); };
   const begin=()=>{
     if(started) return; started=true;
     play();
@@ -1977,9 +1969,14 @@ const uploadScreen= document.getElementById('upload-screen');
     if(ov){ ov.classList.add('hide'); setTimeout(()=>ov.remove(),700); }
   };
   if(ov) ov.addEventListener('click',begin); else started=true;
-  // Rời trang chủ (vào làm bài) → dừng; về lại trang chủ → phát tiếp
-  new MutationObserver(()=>{ if(onHome()) play(); else stop(); }).observe(uploadScreen,{attributes:true,attributeFilter:['style','class']});
-  document.addEventListener('visibilitychange',()=>{ if(document.hidden){ if(!padOpen())stop(); } else play(); });   // đang ở chế độ bảng vẽ thì không chủ động dừng khi tab ẩn
+  // Rời trang chủ (vào làm bài) hoặc mở chế độ bảng vẽ → dừng; về lại trang chủ → phát tiếp
+  const mo=new MutationObserver(sync);
+  mo.observe(uploadScreen,{attributes:true,attributeFilter:['style','class']});
+  mo.observe(app,{attributes:true,attributeFilter:['class','style']});
+  if(padEl)mo.observe(padEl,{attributes:true,attributeFilter:['class','style']});
+  document.addEventListener('visibilitychange',sync);
+  setInterval(()=>{ if(!want()&&!a.paused)a.pause(); },600);      // chốt chặn: không lọt âm thanh khi đã vào làm bài / bảng vẽ
+  window.__resumeMusic=sync;
   a.addEventListener('error',()=>console.warn('[Nhạc nền] không tải được'));
 })();
 const pageNav     = document.getElementById('page-nav');
