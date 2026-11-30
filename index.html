@@ -1095,6 +1095,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
       <span id="pp-pg">1/1</span>
       <button class="pp-b" data-cmd="page" data-v="1">▶</button>
       <span class="pp-sep"></span>
+      <button class="pp-b sm" id="pp-paper" title="Giấy kẻ dòng: viết dòng nào, nét lên đúng dòng đó trên máy tính">📄 GIẤY</button><button class="pp-b" id="pp-ru" title="Lên">▲</button><button class="pp-b" id="pp-rd" title="Xuống">▼</button>
       <button class="pp-b on" id="pp-bgbtn" title="Hiện ảnh đề mờ">🖼</button>
       <button class="pp-b sm" id="pp-ratio" title="Tỉ lệ vùng vẽ">TỈ LỆ</button>
     </div>
@@ -4486,6 +4487,7 @@ function runCmd(c,v){
     else if(c==='zoom'){zoomStep(v>0?1:-1);}
     else if(c==='fit'){fitToArea();}
     else if(c==='addline'){blInsert(true);}
+    else if(c==='paper'){hostPaper(+v);}
     else if(c==='view'){hostView(String(v));}
     else if(c==='bg'){Host.bgOn=!!+v;Host.bgSent='';}
     else if(c==='page'){if(S.pages&&S.pages.length>1)changePage(v>0?1:-1);}
@@ -4514,7 +4516,8 @@ function runPts(str){
   const parts=str.split('|');
   for(let i=0;i<parts.length;i++){
     const s=parts[i],t=s.charCodeAt(0);
-    if(t===85){hostUp();continue;}                           // 'U'
+    if(t===85){hostUp();continue;}
+    if(t===100||t===109){hostPaperPt(s,t===100);continue;}   // 'd'/'m': điểm theo tọa độ tờ giấy kẻ                           // 'U'
     const k=s.indexOf(','); if(k<0)continue;
     const nx=(+s.slice(1,k))/10000, ny=(+s.slice(k+1))/10000;
     if(!isFinite(nx)||!isFinite(ny))continue;
@@ -4526,6 +4529,29 @@ function runPts(str){
       onMove(p.x,p.y,sx,sy);showCursor(sx,sy);
     }
   }
+}
+/* GIẤY: tạo sẵn 36 dòng kẻ ở cuối trang, rồi đặt nét từ điện thoại đúng dòng tương ứng (tỉ lệ 28/952 như giấy mẫu) */
+async function hostPaper(on){
+  if(!on)return; Host.ppm=Host.ppm||{};
+  const page=S.currentPage; if(Host.ppm[page])return;
+  const pg=S.pages[page-1]; if(!pg||pg.type!=='image'||!pg.imgUrl){showToast('⚠️ Trang này không thêm được chỗ viết');return;}
+  const W=S.canvasW,H0=S.canvasH,sp=Math.max(12,W*28/952),aw=canvasArea.clientWidth||W,ah=canvasArea.clientHeight||W;
+  const sv=[BL.ruled,BL.mult]; BL.ruled=true; BL.mult=37*sp/Math.max(400,W*ah/aw);
+  try{await blInsert(true);}finally{BL.ruled=sv[0];BL.mult=sv[1];}
+  if(S.canvasH>H0&&S.currentPage===page){Host.ppm[page]={y0:H0};showToast('📄 Đã tạo giấy kẻ 36 dòng — viết trên điện thoại');}
+  publishSoon();
+}
+function hostPaperPt(s,down){
+  const pp=(Host.ppm||{})[S.currentPage]; if(!pp)return;
+  const k=s.indexOf(','),nx=(+s.slice(1,k))/1e4,ny=(+s.slice(k+1))/1e4; if(!isFinite(nx)||!isFinite(ny))return;
+  const W=S.canvasW,sc=S.scale||1,r=canvasArea.getBoundingClientRect();
+  const cx=nx*W,cy=pp.y0+(ny-140/952)*W;
+  let sx=r.left+cx*sc+S.panX,sy=r.top+cy*sc+S.panY;
+  if(down){
+    if(Host.drawing||TP.down||S.isDrawing)return; Host.drawing=true;
+    if(sy<r.top+30||sy>r.bottom-30){S.panY+=r.top+r.height/2-sy;applyTransform();sy=r.top+cy*sc+S.panY;}   // dòng đang viết ra ngoài màn → tự cuộn tới
+    onDown(cx,cy,sx,sy);showCursor(sx,sy);
+  }else if(Host.drawing){onMove(cx,cy,sx,sy);showCursor(sx,sy);}
 }
 function hostUp(){
   if(!Host.drawing)return; Host.drawing=false;
@@ -4586,6 +4612,7 @@ window.addEventListener('beforeunload',()=>{try{if(Host.active)Host.ref.remove()
 /* ───────────── PHONE (điện thoại) ───────────── */
 const Ph={bgOn:true,hasBg:false,ref:null,code:null,on:false,n:0,buf:[],timer:0,ptr:null,lx:-1,ly:-1,stretch:false,wl:null,
           st:{a:1.6,tool:'pen',color:'#ff4d6d',size:3,page:1,pages:1,app:true},drawnOnce:false,fade:0,tw:0,th:0,last:null,conn:null};
+const Pp={on:false,r0:0,rv:14,ar:-1,z:2,s:false};   // chế độ GIẤY: tờ kẻ 36 dòng (0,25in) như file Word
 const bgImg=$('pp-bg'),lcv=$('pp-lines'),lctx=lcv.getContext('2d');
 const pad=$('pp-pad'),trail=$('pp-trail'),tctx=trail.getContext('2d'),root=$('pad-phone');
 
@@ -4598,7 +4625,7 @@ function phFlush(){
   if(!Ph.buf.length)return; const p=Ph.buf.join('|');Ph.buf=[];phSend({p});
 }
 function phPush(t,x,y){
-  Ph.buf.push(t==='U'?'U':t+x+','+y);
+  if(Pp.on&&t!=='U')t=t.toLowerCase();Ph.buf.push(t==='U'?'U':t+x+','+y);
   if(t==='U')phFlush();else if(!Ph.timer)Ph.timer=setTimeout(phFlush,FLUSH_MS);
 }
 function phCmd(c,v){phSend({c,v:v==null?0:v});}
@@ -4621,7 +4648,20 @@ function phAct(){      // dòng đang viết = dòng kẻ đầu tiên nằm dư
   const ln=Ph.st.ln;if(!ln||!ln.l||Ph.ay==null)return -1;
   let k=-1,b=9;for(let i=0;i<ln.l.length;i++){const y=ln.l[i];if(y>=Ph.ay-0.003&&y<b){b=y;k=i;}}return k;
 }
+function ppLines(){
+  lctx.clearRect(0,0,Ph.tw,Ph.th);bgImg.classList.remove('show');
+  const W=Ph.tw,H=Ph.th;if(!W)return;Pp.rv=30*H/W;Pp.r0=Math.max(0,Math.min(Pp.r0,Math.max(0,36-Pp.rv)));
+  const k=H/Pp.rv,a=Pp.ar;lctx.font='10px monospace';
+  if(a>=Math.floor(Pp.r0)&&a<36&&a<Pp.r0+Pp.rv){lctx.fillStyle='rgba(0,255,159,.14)';lctx.fillRect(0,(a-Pp.r0)*k,W,k);}
+  lctx.strokeStyle='rgba(255,255,255,.45)';lctx.lineWidth=1;lctx.beginPath();
+  for(let r=Math.ceil(Pp.r0);r<=36;r++){const y=Math.round((r-Pp.r0)*k)+.5;if(y>H+1)break;lctx.moveTo(0,y);lctx.lineTo(W,y);}
+  lctx.stroke();lctx.fillStyle='rgba(255,255,255,.55)';
+  for(let r=Math.ceil(Pp.r0);r<36;r++){const y=(r+1-Pp.r0)*k-3;if(y>H)break;lctx.fillText(r+1,3,y);}
+  if(a>=0){lctx.font='bold 12px monospace';lctx.fillStyle='#00ff9f';lctx.fillText('✍ Dòng '+(a+1)+'/36',W-86,14);}
+}
+function ppScroll(d){Pp.r0+=d*Math.max(1,Math.floor(Pp.rv/2));Ph.sp[phPg()]=[];ppLines();phRepaint();}
 function phLines(){
+  if(Pp.on)return ppLines();
   lctx.clearRect(0,0,Ph.tw,Ph.th);const ln=Ph.st.ln;if(!ln||!ln.l)return;
   lctx.strokeStyle=(Ph.bgOn&&Ph.hasBg)?'rgba(0,229,255,.5)':'rgba(255,255,255,.4)';lctx.lineWidth=Ph.Z>1?1.5:1;lctx.beginPath();
   const Z=Ph.Z,W=Ph.tw,H=Ph.th,x0=Math.max(0,(Math.max(0,ln.x0)-Ph.ox)*Z*W),x1=Math.min(W,(Math.min(1,ln.x1)-Ph.ox)*Z*W);
@@ -4655,7 +4695,9 @@ function phSyncUI(){
 function phNorm(e){
   const r=Ph.r||(Ph.r=phRect());
   const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
-  const hx=Ph.ox+x/Ph.Z,hy=Ph.oy+y/Ph.Z;return {x:Math.round(hx*10000),y:Math.round(hy*10000),px:e.clientX-r.left,py:e.clientY-r.top};
+  const hx=Ph.ox+x/Ph.Z,hy=Ph.oy+y/Ph.Z;
+  if(Pp.on){const R=Pp.r0+hy*Pp.rv;return {x:Math.round((56/952+hx*840/952)*1e4),y:Math.round((140+28*R)/952*1e4),px:e.clientX-r.left,py:e.clientY-r.top};}
+  return {x:Math.round(hx*10000),y:Math.round(hy*10000),px:e.clientX-r.left,py:e.clientY-r.top};
 }
 /* Nét vẽ GIỮ LẠI trên bảng (theo từng trang), vẽ cong mượt, gom 1 lần/khung hình */
 Ph.auto=true;Ph.Z=1;Ph.ox=0;Ph.oy=0;Ph.bv={a:1,bx:0,by:0};Ph.sp={};Ph.rd={};Ph.cur=null;Ph.raf=0;Ph.pgDrawn=-1;Ph.r=null;Ph.ay=null;Ph.ak=-1;
@@ -4703,7 +4745,7 @@ function trailDown(px,py){
   const t=Ph.st.tool;if(t!=='pen'&&t!=='eraser'){Ph.cur=null;return;}   // bàn tay / chọn / khoanh: không để lại nét
   const c=(String(Ph.st.color).toLowerCase()==='#111')?'#e8e8e8':Ph.st.color;
   const cur={t,c,w:t==='eraser'?18:Math.max(2,Math.min(10,1.5+Ph.st.size*.5)),p:[[Ph.ox+px/Ph.tw/Ph.Z,Ph.oy+py/Ph.th/Ph.Z]],d:1,te:0};
-  Ph.cur=cur;phList().push(cur);Ph.rd[phPg()]=[];phPaint(cur,1,0,false);Ph.ay=cur.p[0][1];phLines();
+  Ph.cur=cur;phList().push(cur);Ph.rd[phPg()]=[];phPaint(cur,1,0,false);Ph.ay=cur.p[0][1];if(Pp.on)Pp.ar=Math.floor(Pp.r0+Ph.ay*Pp.rv);phLines();
 }
 function trailMove(px,py){
   const c=Ph.cur;if(!c)return;
@@ -4713,7 +4755,8 @@ function trailUp(){
   if(Ph.raf){cancelAnimationFrame(Ph.raf);Ph.raf=0;}
   phFlushPaint(true);const c=Ph.cur;Ph.cur=null;
   if(c){c.te=Date.now();
-    if(Ph.auto&&c.t==='pen'&&Ph.st.ln&&c.p.length>1){const q=c.p[c.p.length-1],ln=Ph.st.ln;
+    if(Pp.on&&c.t==='pen'){if(Pp.ar>=Pp.r0+Pp.rv-1.5&&Pp.r0<36-Pp.rv)setTimeout(()=>ppScroll(1),450);}   // viết tới dòng cuối màn → tự cuộn xuống
+    else if(Ph.auto&&c.t==='pen'&&Ph.st.ln&&c.p.length>1){const q=c.p[c.p.length-1],ln=Ph.st.ln;
       if(ln.l&&ln.l.length>1&&ln.x1-q[0]<0.03)setTimeout(phNewLine,150);   // viết tới cuối dòng → tự xuống dòng kế
       else if(q[0]>Ph.ox+0.72/Ph.Z)phView((Ph.ox+0.25/Ph.Z)-q[0],0,1,0.5,0.5);}}
 }
@@ -4744,6 +4787,7 @@ function phNewLine(){
   phView((Ph.ox+0.08/Ph.Z)-ln.x0,cur-next,1,0.5,0.5);
 }
 function gFlush(){
+  if(Pp.on){Ph.gest=null;return;}
   clearTimeout(Ph.gT);Ph.gT=0;
   const g=Ph.gest,p=gPair();if(!g||!p)return;
   const r=phRect();if(r.width<10||r.height<10)return;
@@ -4817,6 +4861,13 @@ $('pp-ratio').addEventListener('click',()=>{Ph.stretch=!Ph.stretch;phLayout();ph
 $('pp-full').addEventListener('click',()=>{try{requestFullscreen();tryLockLandscape();}catch(_){}setTimeout(phLayout,300);});
 $('pp-close').addEventListener('click',()=>{phDisconnect();phGate('Đã ngắt kết nối.');});
 
+$('pp-paper').addEventListener('click',()=>{
+  Pp.on=!Pp.on;$('pp-paper').classList.toggle('on',Pp.on);
+  if(Pp.on){Pp.z=Ph.Z;Pp.s=Ph.stretch;Ph.stretch=true;phSetZ(1);Pp.r0=0;Pp.ar=-1;}
+  else{Ph.stretch=Pp.s;phSetZ(Pp.z||2);}
+  Ph.sp[phPg()]=[];Ph.ay=null;phCmd('paper',Pp.on?1:0);phLayout();phLines();phRepaint();});
+$('pp-ru').addEventListener('click',()=>{if(Pp.on)ppScroll(-1);});
+$('pp-rd').addEventListener('click',()=>{if(Pp.on)ppScroll(1);});
 /* kết nối / ngắt */
 function phMsg(t){$('pp-msg').textContent=t||'';}
 const PP_HK='pp_hist';
