@@ -1960,8 +1960,9 @@ const uploadScreen= document.getElementById('upload-screen');
   const onHome=()=>uploadScreen.style.display!=='none'&&!app.classList.contains('active');
   const padOpen=()=>!!(padEl&&padEl.classList.contains('open'));      // đang ở chế độ viết lên máy tính (bảng vẽ điện thoại)
   const want=()=>started&&onHome()&&!padOpen()&&!document.hidden;    // chỉ phát ở trang chủ; vào làm bài / bảng vẽ thì dừng
-  const play=()=>{ if(!want()) return; const p=a.play(); if(p&&p.catch)p.catch(()=>{}); };
-  const sync=()=>{ if(want()){ if(a.paused)play(); } else if(!a.paused) a.pause(); };
+  const play=()=>{ if(!want()) return; a.muted=false; const p=a.play(); if(p&&p.catch)p.catch(()=>{}); };
+  const hush=()=>{ try{a.pause();}catch(_){} a.muted=true; };     // pause + tắt tiếng: dù trình duyệt không chịu pause thì cũng im
+  const sync=()=>{ if(want()){ a.muted=false; if(a.paused)play(); } else hush(); };
   const begin=()=>{
     if(started) return; started=true;
     play();
@@ -1975,7 +1976,7 @@ const uploadScreen= document.getElementById('upload-screen');
   mo.observe(app,{attributes:true,attributeFilter:['class','style']});
   if(padEl)mo.observe(padEl,{attributes:true,attributeFilter:['class','style']});
   document.addEventListener('visibilitychange',sync);
-  setInterval(()=>{ if(!want()&&!a.paused)a.pause(); },600);      // chốt chặn: không lọt âm thanh khi đã vào làm bài / bảng vẽ
+  setInterval(()=>{ if(!want()&&(!a.paused||!a.muted))hush(); },500);      // chốt chặn: không lọt âm thanh khi đã vào làm bài / bảng vẽ
   window.__resumeMusic=sync;
   a.addEventListener('error',()=>console.warn('[Nhạc nền] không tải được'));
 })();
@@ -2080,7 +2081,7 @@ async function resumeSession() {
 
       // Show app
       uploadScreen.style.display = 'none';
-      app.classList.add('active');
+      app.classList.add('active');try{window.__resumeMusic&&window.__resumeMusic();}catch(_){}
       tryLockLandscape();
       requestFullscreen();
       checkOrientation();
@@ -2585,7 +2586,7 @@ async function loadAndStartPDF(file){
   uploadPagesToCloud();
 }
 function showApp(){
-  uploadScreen.style.display='none';app.classList.add('active');
+  uploadScreen.style.display='none';app.classList.add('active');try{window.__resumeMusic&&window.__resumeMusic();}catch(_){}
   try{const a=document.activeElement;if(a&&a!==document.body)a.blur();fileInput.blur();}catch(_){}
   tryLockLandscape();requestFullscreen();checkOrientation();
   updateSessionBadge(window._currentSessionId);
@@ -5040,7 +5041,7 @@ function phHistRender(){
   });
 }
 function phGate(msg,code){
-  root.classList.add('open');root.classList.remove('live');
+  root.classList.add('open');root.classList.remove('live');try{window.__resumeMusic&&window.__resumeMusic();}catch(_){}
   if(code!=null)$('pp-code').value=code;
   phHistRender();phMsg(msg||'');
 }
