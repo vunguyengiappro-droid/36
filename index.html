@@ -4619,7 +4619,7 @@ const Ph={bgOn:true,hasBg:false,ref:null,code:null,on:false,n:0,buf:[],timer:0,p
 const Pp={on:false,r0:0,rv:14,ar:-1,z:2,s:false,zm:1,c0:0};   // zm = phóng to dòng, c0 = lệch ngang (0..1-1/zm)   // chế độ GIẤY: tờ kẻ 36 dòng (0,25in) như file Word
 /* thanh kéo dọc bên cạnh (chỉ hiện ở chế độ GIẤY) */
 (function(){const st=document.createElement('style');st.textContent='.pp-stage{position:relative}#pp-sb{position:absolute;right:2px;top:8px;bottom:8px;width:20px;border-radius:10px;background:rgba(255,255,255,.1);display:none;touch-action:none;z-index:5}#pp-sb i{position:absolute;left:1px;right:1px;top:0;border-radius:9px;background:var(--accent);opacity:.85}';document.head.appendChild(st);
-st.textContent+='#pp-menu{display:none;position:fixed;left:4px;top:calc(4px + env(safe-area-inset-top));width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:rgba(20,28,45,.88);color:var(--text);font-size:18px;z-index:60;cursor:pointer}#pad-phone.compact.live #pp-menu{display:block}#pad-phone.compact .pp-bar{display:none}#pad-phone.compact.bar-open .pp-bar{display:flex;position:fixed;left:0;right:0;top:0;z-index:50;padding-left:46px;background:var(--surface);box-shadow:0 6px 20px rgba(0,0,0,.6)}#pad-phone.compact .pp-stage{padding-top:max(4px,env(safe-area-inset-top));padding-bottom:4px}';
+st.textContent+='#pp-menu{display:none;position:fixed;left:4px;top:calc(4px + env(safe-area-inset-top));width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:rgba(20,28,45,.88);color:var(--text);font-size:18px;z-index:60;cursor:pointer}#pad-phone.compact.live #pp-menu{display:block}#pad-phone.compact .pp-bar{display:none}#pad-phone.compact.bar-open .pp-bar{display:flex;position:fixed;left:0;right:0;top:0;z-index:50;padding-left:46px;background:var(--surface);box-shadow:0 6px 20px rgba(0,0,0,.6)}#pad-phone.compact .pp-stage{padding:max(4px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));justify-content:flex-start}';
 const mb=document.createElement('button');mb.id='pp-menu';mb.textContent='☰';mb.title='Công cụ';$('pad-phone').appendChild(mb);
 mb.addEventListener('click',()=>$('pad-phone').classList.toggle('bar-open'));
 $('pp-pad').addEventListener('pointerdown',()=>$('pad-phone').classList.remove('bar-open'),true);
@@ -4645,7 +4645,9 @@ function phCmd(c,v){phSend({c,v:v==null?0:v});}
 
 function phRect(){const r=pad.getBoundingClientRect();return{left:r.left+pad.clientLeft,top:r.top+pad.clientTop,width:pad.clientWidth||r.width,height:pad.clientHeight||r.height};}
 function phLayout(){
-  const stg=$('pp-stage'),W=stg.clientWidth-(Pp.on?44:16),H=stg.clientHeight-16; if(W<=20||H<=20)return;
+  const stg=$('pp-stage'),cs=getComputedStyle(stg),pl=parseFloat(cs.paddingLeft)||0,pr=parseFloat(cs.paddingRight)||0,pt=parseFloat(cs.paddingTop)||0,pb=parseFloat(cs.paddingBottom)||0;
+  const W=Pp.on?stg.clientWidth-pl-pr-26:stg.clientWidth-16,H=Pp.on?stg.clientHeight-pt-pb:stg.clientHeight-16;   // GIẤY: ô viết chiếm hết vùng trống, chừa đúng chỗ cho thanh kéo
+  {const sb=$('pp-sb');if(sb){sb.style.right=(pr+2)+'px';sb.style.top=pt+'px';sb.style.bottom=pb+'px';}} if(W<=20||H<=20)return;
   const a=Ph.stretch?W/H:(Ph.st.a||1.6);
   let w=W,h=W/a; if(h>H){h=H;w=H*a;}
   w=Math.floor(w);h=Math.floor(h);
@@ -4897,7 +4899,9 @@ $('pp-paper').addEventListener('click',()=>{
   if(Pp.on){Pp.z=Ph.Z;Pp.s=Ph.stretch;Ph.stretch=true;phSetZ(1);Pp.r0=0;Pp.ar=-1;Pp.zm=1;Pp.c0=0;}
   else{Ph.stretch=Pp.s;phSetZ(Pp.z||2);}
   root.classList.toggle('compact',Pp.on);root.classList.remove('bar-open');
-  Ph.sp[phPg()]=[];Ph.ay=null;phCmd('paper',Pp.on?1:0);phLayout();phLines();ppSb();phRepaint();});
+  Ph.sp[phPg()]=[];Ph.ay=null;phCmd('paper',Pp.on?1:0);phLayout();
+  if(Pp.on)Pp.zm=Math.max(1.5,Math.min(5,Math.round(1440/(Ph.tw||700)*2)/2));   // mặc định phóng to để mỗi dòng cao ~48px, dễ viết
+  phLines();ppSb();phRepaint();});
 {const sb=$('pp-sb');let drag=false;
   const mv=e=>{const N=Ph.st.pr||0,h=sb.clientHeight,tl=Math.max(34,h*Pp.rv/N),rc=sb.getBoundingClientRect();
     const f=Math.max(0,Math.min(1,(e.clientY-rc.top-tl/2)/Math.max(1,h-tl)));
