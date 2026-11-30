@@ -4617,6 +4617,11 @@ window.addEventListener('beforeunload',()=>{try{if(Host.active)Host.ref.remove()
 const Ph={bgOn:true,hasBg:false,ref:null,code:null,on:false,n:0,buf:[],timer:0,ptr:null,lx:-1,ly:-1,stretch:false,wl:null,
           st:{a:1.6,tool:'pen',color:'#ff4d6d',size:3,page:1,pages:1,app:true},drawnOnce:false,fade:0,tw:0,th:0,last:null,conn:null};
 const Pp={on:false,r0:0,rv:14,ar:-1,z:2,s:false};   // chế độ GIẤY: tờ kẻ 36 dòng (0,25in) như file Word
+/* thanh kéo dọc bên cạnh (chỉ hiện ở chế độ GIẤY) */
+(function(){const st=document.createElement('style');st.textContent='.pp-stage{position:relative}#pp-sb{position:absolute;right:2px;top:8px;bottom:8px;width:20px;border-radius:10px;background:rgba(255,255,255,.1);display:none;touch-action:none;z-index:5}#pp-sb i{position:absolute;left:1px;right:1px;top:0;border-radius:9px;background:var(--accent);opacity:.85}';document.head.appendChild(st);
+const sb=document.createElement('div');sb.id='pp-sb';sb.innerHTML='<i></i>';$('pp-stage').appendChild(sb);})();
+function ppSb(){const sb=$('pp-sb');if(!sb)return;const N=Ph.st.pr||0,th=sb.firstChild,show=Pp.on&&N>Pp.rv+.01;sb.style.display=show?'block':'none';if(!show)return;
+  const h=sb.clientHeight,tl=Math.max(34,h*Pp.rv/N);th.style.height=tl+'px';th.style.top=((h-tl)*Math.min(1,Pp.r0/Math.max(.01,N-Pp.rv)))+'px';}
 const bgImg=$('pp-bg'),lcv=$('pp-lines'),lctx=lcv.getContext('2d');
 const pad=$('pp-pad'),trail=$('pp-trail'),tctx=trail.getContext('2d'),root=$('pad-phone');
 
@@ -4636,7 +4641,7 @@ function phCmd(c,v){phSend({c,v:v==null?0:v});}
 
 function phRect(){const r=pad.getBoundingClientRect();return{left:r.left+pad.clientLeft,top:r.top+pad.clientTop,width:pad.clientWidth||r.width,height:pad.clientHeight||r.height};}
 function phLayout(){
-  const stg=$('pp-stage'),W=stg.clientWidth-16,H=stg.clientHeight-16; if(W<=20||H<=20)return;
+  const stg=$('pp-stage'),W=stg.clientWidth-(Pp.on?44:16),H=stg.clientHeight-16; if(W<=20||H<=20)return;
   const a=Ph.stretch?W/H:(Ph.st.a||1.6);
   let w=W,h=W/a; if(h>H){h=H;w=H*a;}
   w=Math.floor(w);h=Math.floor(h);
@@ -4665,9 +4670,9 @@ function ppLines(){
   for(let r=Math.ceil(Pp.r0);r<N;r++){const y=(r+1-Pp.r0)*k-3;if(y>H)break;lctx.fillText(r+1,3,y);}
   if(a>=0&&a<N){lctx.font='bold 12px monospace';lctx.fillStyle='#00ff9f';lctx.fillText('✍ Dòng '+(a+1)+'/'+N,W-86,14);}
 }
-function ppScroll(d){Pp.r0+=d*Math.max(1,Math.floor(Pp.rv/2));Ph.sp[phPg()]=[];ppLines();phRepaint();}
+function ppScroll(d){Pp.r0+=d*Math.max(1,Math.floor(Pp.rv/2));Ph.sp[phPg()]=[];ppLines();ppSb();phRepaint();}
 function phLines(){
-  if(Pp.on)return ppLines();
+  if(Pp.on){ppLines();ppSb();return;}
   lctx.clearRect(0,0,Ph.tw,Ph.th);const ln=Ph.st.ln;if(!ln||!ln.l)return;
   lctx.strokeStyle=(Ph.bgOn&&Ph.hasBg)?'rgba(0,229,255,.5)':'rgba(255,255,255,.4)';lctx.lineWidth=Ph.Z>1?1.5:1;lctx.beginPath();
   const Z=Ph.Z,W=Ph.tw,H=Ph.th,x0=Math.max(0,(Math.max(0,ln.x0)-Ph.ox)*Z*W),x1=Math.min(W,(Math.min(1,ln.x1)-Ph.ox)*Z*W);
@@ -4871,7 +4876,14 @@ $('pp-paper').addEventListener('click',()=>{
   Pp.on=!Pp.on;$('pp-paper').classList.toggle('on',Pp.on);
   if(Pp.on){Pp.z=Ph.Z;Pp.s=Ph.stretch;Ph.stretch=true;phSetZ(1);Pp.r0=0;Pp.ar=-1;}
   else{Ph.stretch=Pp.s;phSetZ(Pp.z||2);}
-  Ph.sp[phPg()]=[];Ph.ay=null;phCmd('paper',Pp.on?1:0);phLayout();phLines();phRepaint();});
+  Ph.sp[phPg()]=[];Ph.ay=null;phCmd('paper',Pp.on?1:0);phLayout();phLines();ppSb();phRepaint();});
+{const sb=$('pp-sb');let drag=false;
+  const mv=e=>{const N=Ph.st.pr||0,h=sb.clientHeight,tl=Math.max(34,h*Pp.rv/N),rc=sb.getBoundingClientRect();
+    const f=Math.max(0,Math.min(1,(e.clientY-rc.top-tl/2)/Math.max(1,h-tl)));
+    Pp.r0=f*Math.max(0,N-Pp.rv);Ph.sp[phPg()]=[];ppLines();ppSb();phRepaint();};
+  sb.addEventListener('pointerdown',e=>{drag=true;try{sb.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();mv(e);});
+  sb.addEventListener('pointermove',e=>{if(drag){e.preventDefault();mv(e);}});
+  const end=()=>{drag=false;};sb.addEventListener('pointerup',end);sb.addEventListener('pointercancel',end);}
 $('pp-ru').addEventListener('click',()=>{if(Pp.on)ppScroll(-1);});
 $('pp-rd').addEventListener('click',()=>{if(Pp.on)ppScroll(1);});
 /* kết nối / ngắt */
