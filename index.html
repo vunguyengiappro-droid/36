@@ -1957,7 +1957,19 @@ const uploadScreen= document.getElementById('upload-screen');
   a.loop=true; a.preload='auto'; a.volume=0.6; a.setAttribute('playsinline','');
   let started=false;
   const onHome=()=>uploadScreen.style.display!=='none';
-  const play=()=>{ if(!started||!onHome()||document.hidden) return; const p=a.play(); if(p&&p.catch)p.catch(()=>{}); };
+  const padOpen=()=>{const e=document.getElementById('pad-phone');return !!(e&&e.classList.contains('open'));};   // đang ở chế độ viết lên máy tính (điện thoại)
+  let deliberate=false;                                   // true = mình chủ động dừng (vào làm bài…), false = trình duyệt tự dừng
+  const want=()=>started&&onHome();
+  const play=()=>{ if(!want()||(document.hidden&&!padOpen())) return; deliberate=false; const p=a.play(); if(p&&p.catch)p.catch(()=>{}); };
+  const stop=()=>{ deliberate=true; a.pause(); };
+  // Chế độ viết lên máy tính: vào toàn màn hình / khoá xoay ngang / đổi kích thước dễ làm trình duyệt tự dừng nhạc → tự phát lại
+  let retry=0;
+  a.addEventListener('play',()=>{ retry=0; });
+  a.addEventListener('pause',()=>{ if(!deliberate&&want()&&!a.ended&&retry<6){ retry++; setTimeout(()=>{ if(!deliberate&&want()&&a.paused)play(); },250); } });
+  const nudge=()=>{ [300,900,2000].forEach(t=>setTimeout(()=>{ if(want()&&a.paused&&!deliberate)play(); },t)); };
+  ['fullscreenchange','webkitfullscreenchange','orientationchange','resize'].forEach(ev=>window.addEventListener(ev,nudge));
+  document.addEventListener('fullscreenchange',nudge);
+  window.__resumeMusic=nudge;
   const begin=()=>{
     if(started) return; started=true;
     play();
@@ -1966,8 +1978,8 @@ const uploadScreen= document.getElementById('upload-screen');
   };
   if(ov) ov.addEventListener('click',begin); else started=true;
   // Rời trang chủ (vào làm bài) → dừng; về lại trang chủ → phát tiếp
-  new MutationObserver(()=>{ if(onHome()) play(); else a.pause(); }).observe(uploadScreen,{attributes:true,attributeFilter:['style','class']});
-  document.addEventListener('visibilitychange',()=>{ if(document.hidden) a.pause(); else play(); });
+  new MutationObserver(()=>{ if(onHome()) play(); else stop(); }).observe(uploadScreen,{attributes:true,attributeFilter:['style','class']});
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden){ if(!padOpen())stop(); } else play(); });   // đang ở chế độ bảng vẽ thì không chủ động dừng khi tab ẩn
   a.addEventListener('error',()=>console.warn('[Nhạc nền] không tải được'));
 })();
 const pageNav     = document.getElementById('page-nav');
@@ -4985,7 +4997,7 @@ $('pp-zp').addEventListener('click',()=>{if(Pp.on)ppZoom(.5);else phSetZ(Ph.Z+.5
 $('pp-zm').addEventListener('click',()=>{if(Pp.on)ppZoom(-.5);else phSetZ(Ph.Z-.5);});
 try{phSetZ(+localStorage.getItem('pp_z')||2);}catch(_){phSetZ(2);}
 $('pp-ratio').addEventListener('click',()=>{Ph.stretch=!Ph.stretch;phLayout();phSyncUI();});
-$('pp-full').addEventListener('click',()=>{try{requestFullscreen();tryLockLandscape();}catch(_){}setTimeout(phLayout,300);});
+$('pp-full').addEventListener('click',()=>{try{requestFullscreen();tryLockLandscape();}catch(_){}try{window.__resumeMusic&&window.__resumeMusic();}catch(_){}setTimeout(phLayout,300);});
 $('pp-close').addEventListener('click',()=>{phDisconnect();phGate('Đã ngắt kết nối.');});
 
 $('pp-paper').addEventListener('click',()=>{
@@ -5055,6 +5067,7 @@ async function phConnect(raw){
   if(code.length!==6){phMsg('Mã gồm 6 ký tự.');return;}
   if(!db){phMsg('❌ Không tải được Firebase.');return;}
   try{requestFullscreen();tryLockLandscape();}catch(_){}
+  try{window.__resumeMusic&&window.__resumeMusic();}catch(_){}
   phMsg('Đang kết nối...');
   const ref=db.ref('exam_pad/'+code);
   try{
@@ -5101,7 +5114,7 @@ $('pp-exit').addEventListener('click',()=>{
 window.addEventListener('pagehide',()=>{try{if(Ph.ref)Ph.ref.child('ph/'+CLIENT_ID).remove();}catch(e){}});
 
 /* mở từ trang chủ trên điện thoại */
-function openGate(){phGate('');}
+function openGate(){phGate('');try{window.__resumeMusic&&window.__resumeMusic();}catch(_){}}
 
 /* mở bằng link/QR (?pad=MÃ): bỏ màn hình mở đầu + trang chủ, vào thẳng màn hình kết nối */
 if(window.__PAD_PHONE__){
