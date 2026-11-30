@@ -4632,6 +4632,8 @@ const Pp={on:false,r0:0,rv:14,ar:-1,z:2,s:false,zm:1,c0:0};   // zm = phóng to 
    Giờ: mỗi nét bỏ 1 phiếu cho dòng chứa PHẦN GIỮA của nét, nét càng dài phiếu càng nặng (chấm, dấu ≈ 0); dòng nhiều phiếu nhất mới là dòng đang viết.
    Xuống dòng chỉ chạy sau WRAP_MS ms bút nằm yên (bút hạ lại thì huỷ → kịp viết dấu), và không chạy khi nét bị ngắt bởi ngón thứ 2 / pointercancel. */
 const WRAP_MS=420;
+const PP_AUTO_WRAP=false;   // chế độ GIẤY: tự xuống dòng khi viết tới mép phải (đã tắt — dùng nút ‹ ›). Đặt true để bật lại
+const PP_AUTO_PAN=false;    // chế độ GIẤY: tự dịch sang phải khi viết gần mép (đã tắt). Đặt true để bật lại
 const Wv={v:[],pg:0,edge:false,mn:9,mx:-9,n:0,t:0,t2:0};
 function wvReset(){Wv.v=[];Wv.edge=false;Wv.mn=9;Wv.mx=-9;Wv.n=0;clearTimeout(Wv.t);Wv.t=0;clearTimeout(Wv.t2);Wv.t2=0;}
 function wvTop(){const v=Wv.v;if(!v.length)return -1;const s={};
@@ -4655,7 +4657,7 @@ function ppWNote(c){
   ys.sort((a,b)=>a-b);
   wvAdd(Math.floor(ys[n>>1]),Math.min(4,len)+.05);
   Wv.mn=Math.min(Wv.mn,mnx);Wv.mx=Math.max(Wv.mx,mxx);Wv.n++;
-  if(mxx>=.93)Wv.edge=true;
+  if(PP_AUTO_WRAP&&mxx>=.93)Wv.edge=true;
   const t=wvTop();if(t>=0)Pp.ar=t;
   clearTimeout(Wv.t);Wv.t=0;clearTimeout(Wv.t2);Wv.t2=0;
   if(Wv.edge)Wv.t=setTimeout(ppWrap,WRAP_MS);else Wv.t2=setTimeout(ppPush,300);
@@ -4698,7 +4700,7 @@ const sb=document.createElement('div');sb.id='pp-sb';sb.innerHTML='<i></i>';$('p
 const hb=document.createElement('div');hb.id='pp-hb';hb.innerHTML='<button class="hb-l" aria-label="Sang trái">‹</button><div class="hb-t"><i></i></div><button class="hb-r" aria-label="Sang phải">›</button>';$('pp-stage').appendChild(hb);})();
 function ppHb(){const hb=$('pp-hb');if(!hb)return;const show=Pp.on&&Pp.zm>1.001;hb.style.display=show?'flex':'none';if(!show)return;
   const stg=$('pp-stage'),sr=stg.getBoundingClientRect(),r=pad.getBoundingClientRect();
-  hb.style.left=(r.left-sr.left)+'px';hb.style.width=r.width+'px';hb.style.top=(r.bottom-sr.top+3)+'px';
+  hb.style.left=(r.left-sr.left)+'px';hb.style.width=r.width+'px';{const pbp=parseFloat(getComputedStyle(stg).paddingBottom)||0;hb.style.top=Math.max(r.bottom-sr.top+2,sr.height-pbp-44)+'px';}   // nút nằm cao hơn mép dưới ~18px
   const tr=hb.querySelector('.hb-t'),th=tr.firstChild,w=tr.clientWidth,tl=Math.max(24,w/Pp.zm),mx=1-1/Pp.zm;
   th.style.width=tl+'px';th.style.left=((w-tl)*Math.min(1,Pp.c0/Math.max(.01,mx)))+'px';
   hb.querySelector('.hb-l').style.opacity=Pp.c0<=.001?.35:1;hb.querySelector('.hb-r').style.opacity=Pp.c0>=mx-.001?.35:1;}
@@ -4724,7 +4726,7 @@ function phCmd(c,v){phSend({c,v:v==null?0:v});}
 function phRect(){const r=pad.getBoundingClientRect();return{left:r.left+pad.clientLeft,top:r.top+pad.clientTop,width:pad.clientWidth||r.width,height:pad.clientHeight||r.height};}
 function phLayout(){
   const stg=$('pp-stage'),cs=getComputedStyle(stg),pl=parseFloat(cs.paddingLeft)||0,pr=parseFloat(cs.paddingRight)||0,pt=parseFloat(cs.paddingTop)||0,pb=parseFloat(cs.paddingBottom)||0;
-  const W=Pp.on?stg.clientWidth-pl-pr-18:stg.clientWidth-16,H=Pp.on?stg.clientHeight-pt-pb-36:stg.clientHeight-16;   // GIẤY: ô viết chiếm hết vùng trống, chừa đúng chỗ cho thanh kéo
+  const W=Pp.on?stg.clientWidth-pl-pr-18:stg.clientWidth-16,H=Pp.on?stg.clientHeight-pt-pb-52:stg.clientHeight-16;   // GIẤY: ô viết chiếm hết vùng trống, chừa đúng chỗ cho thanh kéo
   {const sb=$('pp-sb');if(sb){sb.style.right=(pr+2)+'px';sb.style.top=pt+'px';sb.style.bottom=pb+'px';}} if(W<=20||H<=20)return;
   const a=Ph.stretch?W/H:(Ph.st.a||1.6);
   let w=W,h=W/a; if(h>H){h=H;w=H*a;}
@@ -4877,7 +4879,7 @@ function trailUp(cancel){
   const q=c.p[c.p.length-1];
   if(Pp.on){
     ppWNote(c);                        // ghi phiếu + hẹn xuống dòng nếu đã chạm mép phải (chạy sau WRAP_MS)
-    if(!Wv.edge&&Pp.zm>1&&q[0]>0.7&&Pp.c0<1-1/Pp.zm)ppView(Pp.zm,Pp.c0+(q[0]-0.2)/Pp.zm,Pp.r0);   // gần mép phải → dịch sang phải theo nét viết
+    if(PP_AUTO_PAN&&!Wv.edge&&Pp.zm>1&&q[0]>0.7&&Pp.c0<1-1/Pp.zm)ppView(Pp.zm,Pp.c0+(q[0]-0.2)/Pp.zm,Pp.r0);   // gần mép phải → dịch sang phải theo nét viết
   }else if(Ph.st.ln&&c.p.length>1){
     const ln=Ph.st.ln;phNote(c);
     if(Ph.auto){
