@@ -4843,6 +4843,7 @@ function trailDown(px,py){
   clearTimeout(Wv.t);Wv.t=0;clearTimeout(Wv.t2);Wv.t2=0;   // bút hạ lại → huỷ hẹn xuống dòng (đang viết dấu, nét tiếp theo của chữ…)
   Ph.r=phRect();trail.style.opacity='1';
   const t=Ph.st.tool;if(t!=='pen'&&t!=='eraser'){Ph.cur=null;return;}   // bàn tay / chọn / khoanh: không để lại nét
+  if(!Pp.on&&Ph.bgOn&&Ph.hasBg){const L=phList(),now=Date.now(),k=L.filter(st=>!st.te||now-st.te<1500);if(k.length!==L.length){Ph.sp[phPg()]=k;phRepaint();}}   // đặt bút xuống → nét cuối (đã cũ) mới mất
   const c=(String(Ph.st.color).toLowerCase()==='#111')?'#e8e8e8':Ph.st.color;
   const cur={t,c,w:t==='eraser'?18:Math.max(2,Math.min(10,1.5+Ph.st.size*.5)),p:[[Ph.ox+px/Ph.tw/Ph.Z,Ph.oy+py/Ph.th/Ph.Z]],d:1,te:0};
   Ph.cur=cur;phList().push(cur);Ph.rd[phPg()]=[];phPaint(cur,1,0,false);Ph.ay=cur.p[0][1];
@@ -4977,7 +4978,7 @@ $('pp-bgbtn').addEventListener('click',()=>{
   Ph.bgOn=!Ph.bgOn;$('pp-bgbtn').classList.toggle('on',Ph.bgOn);
   bgImg.classList.toggle('show',Ph.bgOn&&Ph.hasBg);phLines();phCmd('bg',Ph.bgOn?1:0);
 });
-bgImg.addEventListener('load',()=>{Ph.bv={a:1,bx:0,by:0};phBgT();if(!(Ph.bgOn&&Ph.hasBg))return;const L=phList(),now=Date.now(),k=L.filter(st=>!st.te||now-st.te<1500);if(k.length!==L.length){Ph.sp[phPg()]=k;phRepaint();}});
+bgImg.addEventListener('load',()=>{Ph.bv={a:1,bx:0,by:0};phBgT();if(!(Ph.bgOn&&Ph.hasBg))return;const L=phList(),now=Date.now(),k=L.filter((st,i)=>i===L.length-1||!st.te||now-st.te<1500);if(k.length!==L.length){Ph.sp[phPg()]=k;phRepaint();}});   // ảnh nền mới về: dọn nét cũ, RIÊNG nét cuối được giữ lại tới khi đặt bút xuống tiếp
 $('pp-nl').addEventListener('click',phNewLine);
 $('pp-au').addEventListener('click',()=>{Ph.auto=!Ph.auto;$('pp-au').classList.toggle('on',Ph.auto);});
 $('pp-zp').addEventListener('click',()=>{if(Pp.on)ppZoom(.5);else phSetZ(Ph.Z+.5);});
