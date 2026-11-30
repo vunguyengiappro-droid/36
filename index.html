@@ -4622,8 +4622,8 @@ const Pp={on:false,r0:0,rv:14,ar:-1,z:2,s:false,zm:1,c0:0};   // zm = phóng to 
    Giờ: mỗi nét bỏ 1 phiếu cho dòng chứa PHẦN GIỮA của nét, nét càng dài phiếu càng nặng (chấm, dấu ≈ 0); dòng nhiều phiếu nhất mới là dòng đang viết.
    Xuống dòng chỉ chạy sau WRAP_MS ms bút nằm yên (bút hạ lại thì huỷ → kịp viết dấu), và không chạy khi nét bị ngắt bởi ngón thứ 2 / pointercancel. */
 const WRAP_MS=420;
-const Wv={v:[],pg:0,edge:false,mn:9,mx:-9,n:0,t:0};
-function wvReset(){Wv.v=[];Wv.edge=false;Wv.mn=9;Wv.mx=-9;Wv.n=0;clearTimeout(Wv.t);Wv.t=0;}
+const Wv={v:[],pg:0,edge:false,mn:9,mx:-9,n:0,t:0,t2:0};
+function wvReset(){Wv.v=[];Wv.edge=false;Wv.mn=9;Wv.mx=-9;Wv.n=0;clearTimeout(Wv.t);Wv.t=0;clearTimeout(Wv.t2);Wv.t2=0;}
 function wvTop(){const v=Wv.v;if(!v.length)return -1;const s={};
   v.forEach((e,i)=>{s[e.k]=(s[e.k]||0)+e.w*Math.pow(.85,v.length-1-i);});
   let b=-1,bw=-1;for(const k in s)if(s[k]>bw){bw=s[k];b=+k;}return b;}
@@ -4647,8 +4647,15 @@ function ppWNote(c){
   Wv.mn=Math.min(Wv.mn,mnx);Wv.mx=Math.max(Wv.mx,mxx);Wv.n++;
   if(mxx>=.93)Wv.edge=true;
   const t=wvTop();if(t>=0)Pp.ar=t;
-  clearTimeout(Wv.t);Wv.t=0;if(Wv.edge)Wv.t=setTimeout(ppWrap,WRAP_MS);
+  clearTimeout(Wv.t);Wv.t=0;clearTimeout(Wv.t2);Wv.t2=0;
+  if(Wv.edge)Wv.t=setTimeout(ppWrap,WRAP_MS);else Wv.t2=setTimeout(ppPush,300);
   ppLines();
+}
+/* đang viết ở sát đáy cửa sổ (dưới ~85%) → tự cuộn đẩy dòng lên, dòng đang viết lên đầu, dòng kế hiện ngay dưới */
+function ppPush(){
+  Wv.t2=0;if(!Pp.on||Wv.edge||Ph.cur||Ph.ptr!==null)return;
+  const N=Ph.st.pr||0,row=wvLive();if(row<0||row+1>=N)return;
+  if(row+1>Pp.r0+Pp.rv*.85&&Pp.r0<N-Pp.rv-.01)ppView(Pp.zm,Pp.c0,row);
 }
 function ppWrap(){
   Wv.t=0;if(!Pp.on||!Wv.edge||Ph.cur||Ph.ptr!==null)return;
@@ -4672,13 +4679,18 @@ function phNote(c){
 }
 function phAutoNL(){Wv.t=0;if(Pp.on||!Wv.edge||Ph.cur||Ph.ptr!==null)return;Wv.edge=false;phNewLine();}
 /* thanh kéo dọc bên cạnh (chỉ hiện ở chế độ GIẤY) */
-(function(){const st=document.createElement('style');st.textContent='html,body{overscroll-behavior:none}#pad-phone{overscroll-behavior:none}.pp-stage{position:relative}#pp-sb{position:absolute;right:2px;top:8px;bottom:8px;width:20px;border-radius:10px;background:rgba(255,255,255,.1);display:none;touch-action:none;z-index:5}#pp-sb i{position:absolute;left:1px;right:1px;top:0;border-radius:9px;background:var(--accent);opacity:.85}';document.head.appendChild(st);
+(function(){const st=document.createElement('style');st.textContent='html,body{overscroll-behavior:none}#pad-phone{overscroll-behavior:none}.pp-stage{position:relative}#pp-sb{position:absolute;right:2px;top:8px;bottom:8px;width:20px;border-radius:10px;background:rgba(255,255,255,.1);display:none;touch-action:none;z-index:5}#pp-sb i{position:absolute;left:1px;right:1px;top:0;border-radius:9px;background:var(--accent);opacity:.85}#pp-hb{position:absolute;height:16px;border-radius:8px;background:rgba(255,255,255,.1);display:none;touch-action:none;z-index:5}#pp-hb i{position:absolute;top:1px;bottom:1px;left:0;border-radius:7px;background:var(--accent);opacity:.85}';document.head.appendChild(st);
 st.textContent+='#pad-phone.paper #pp-nl,#pad-phone.paper #pp-au,#pad-phone.paper #pp-zm,#pad-phone.paper #pp-zp,#pad-phone.paper [data-cmd="zoom"],#pad-phone.paper [data-cmd="fit"],#pad-phone.paper [data-cmd="addline"],#pad-phone.paper [data-cmd="page"],#pad-phone.paper #pp-pg{display:none}#pp-menu{display:none;position:fixed;left:4px;top:calc(4px + env(safe-area-inset-top));width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:rgba(20,28,45,.88);color:var(--text);font-size:18px;z-index:60;cursor:pointer}#pad-phone.compact.live #pp-menu{display:block}#pad-phone.compact .pp-bar{display:none}#pad-phone.compact.bar-open .pp-bar{display:flex;position:fixed;left:0;right:0;top:0;z-index:50;padding-left:46px;background:var(--surface);box-shadow:0 6px 20px rgba(0,0,0,.6)}#pad-phone.paper .pp-stage{padding:3px max(4px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));justify-content:flex-start}';
 const mb=document.createElement('button');mb.id='pp-menu';mb.textContent='☰';mb.title='Công cụ';$('pad-phone').appendChild(mb);
 mb.addEventListener('click',()=>$('pad-phone').classList.toggle('bar-open'));
 $('pp-pad').addEventListener('pointerdown',()=>$('pad-phone').classList.remove('bar-open'),true);
-const sb=document.createElement('div');sb.id='pp-sb';sb.innerHTML='<i></i>';$('pp-stage').appendChild(sb);})();
-function ppSb(){const sb=$('pp-sb');if(!sb)return;const N=Ph.st.pr||0,th=sb.firstChild,show=Pp.on&&N>Pp.rv+.01;sb.style.display=show?'block':'none';if(!show)return;
+const sb=document.createElement('div');sb.id='pp-sb';sb.innerHTML='<i></i>';$('pp-stage').appendChild(sb);
+const hb=document.createElement('div');hb.id='pp-hb';hb.innerHTML='<i></i>';$('pp-stage').appendChild(hb);})();
+function ppHb(){const hb=$('pp-hb');if(!hb)return;const th=hb.firstChild,show=Pp.on&&Pp.zm>1.001;hb.style.display=show?'block':'none';if(!show)return;
+  const stg=$('pp-stage'),sr=stg.getBoundingClientRect(),r=pad.getBoundingClientRect();
+  hb.style.left=(r.left-sr.left)+'px';hb.style.width=r.width+'px';hb.style.top=(r.bottom-sr.top+4)+'px';
+  const w=hb.clientWidth,tl=Math.max(34,w/Pp.zm);th.style.width=tl+'px';th.style.left=((w-tl)*Math.min(1,Pp.c0/Math.max(.01,1-1/Pp.zm)))+'px';}
+function ppSb(){ppHb();const sb=$('pp-sb');if(!sb)return;const N=Ph.st.pr||0,th=sb.firstChild,show=Pp.on&&N>Pp.rv+.01;sb.style.display=show?'block':'none';if(!show)return;
   const h=sb.clientHeight,tl=Math.max(34,h*Pp.rv/N);th.style.height=tl+'px';th.style.top=((h-tl)*Math.min(1,Pp.r0/Math.max(.01,N-Pp.rv)))+'px';}
 const bgImg=$('pp-bg'),lcv=$('pp-lines'),lctx=lcv.getContext('2d');
 const pad=$('pp-pad'),trail=$('pp-trail'),tctx=trail.getContext('2d'),root=$('pad-phone');
@@ -4700,7 +4712,7 @@ function phCmd(c,v){phSend({c,v:v==null?0:v});}
 function phRect(){const r=pad.getBoundingClientRect();return{left:r.left+pad.clientLeft,top:r.top+pad.clientTop,width:pad.clientWidth||r.width,height:pad.clientHeight||r.height};}
 function phLayout(){
   const stg=$('pp-stage'),cs=getComputedStyle(stg),pl=parseFloat(cs.paddingLeft)||0,pr=parseFloat(cs.paddingRight)||0,pt=parseFloat(cs.paddingTop)||0,pb=parseFloat(cs.paddingBottom)||0;
-  const W=Pp.on?stg.clientWidth-pl-pr-26:stg.clientWidth-16,H=Pp.on?stg.clientHeight-pt-pb:stg.clientHeight-16;   // GIẤY: ô viết chiếm hết vùng trống, chừa đúng chỗ cho thanh kéo
+  const W=Pp.on?stg.clientWidth-pl-pr-26:stg.clientWidth-16,H=Pp.on?stg.clientHeight-pt-pb-34:stg.clientHeight-16;   // GIẤY: ô viết chiếm hết vùng trống, chừa đúng chỗ cho thanh kéo
   {const sb=$('pp-sb');if(sb){sb.style.right=(pr+2)+'px';sb.style.top=pt+'px';sb.style.bottom=pb+'px';}} if(W<=20||H<=20)return;
   const a=Ph.stretch?W/H:(Ph.st.a||1.6);
   let w=W,h=W/a; if(h>H){h=H;w=H*a;}
@@ -4828,7 +4840,7 @@ function phDrop(){            // bỏ nét đang vẽ (ngón thứ 2 chạm tớ
   const l=phList(),k=l.indexOf(c);if(k>=0)l.splice(k,1);phRepaint();
 }
 function trailDown(px,py){
-  clearTimeout(Wv.t);Wv.t=0;   // bút hạ lại → huỷ hẹn xuống dòng (đang viết dấu, nét tiếp theo của chữ…)
+  clearTimeout(Wv.t);Wv.t=0;clearTimeout(Wv.t2);Wv.t2=0;   // bút hạ lại → huỷ hẹn xuống dòng (đang viết dấu, nét tiếp theo của chữ…)
   Ph.r=phRect();trail.style.opacity='1';
   const t=Ph.st.tool;if(t!=='pen'&&t!=='eraser'){Ph.cur=null;return;}   // bàn tay / chọn / khoanh: không để lại nét
   const c=(String(Ph.st.color).toLowerCase()==='#111')?'#e8e8e8':Ph.st.color;
@@ -4990,6 +5002,13 @@ $('pp-paper').addEventListener('click',()=>{
   sb.addEventListener('pointerdown',e=>{drag=true;try{sb.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();mv(e);});
   sb.addEventListener('pointermove',e=>{if(drag){e.preventDefault();mv(e);}});
   const end=()=>{drag=false;};sb.addEventListener('pointerup',end);sb.addEventListener('pointercancel',end);}
+{const hb=$('pp-hb');let drag=false;
+  const mv=e=>{const w=hb.clientWidth,tl=Math.max(34,w/Pp.zm),rc=hb.getBoundingClientRect();
+    const f=Math.max(0,Math.min(1,(e.clientX-rc.left-tl/2)/Math.max(1,w-tl)));
+    ppView(Pp.zm,f*(1-1/Pp.zm),Pp.r0);};
+  hb.addEventListener('pointerdown',e=>{drag=true;try{hb.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();mv(e);});
+  hb.addEventListener('pointermove',e=>{if(drag){e.preventDefault();mv(e);}});
+  const end=()=>{drag=false;};hb.addEventListener('pointerup',end);hb.addEventListener('pointercancel',end);}
 $('pp-ru').addEventListener('click',()=>{if(Pp.on)ppScroll(-1);});
 $('pp-rd').addEventListener('click',()=>{if(Pp.on)ppScroll(1);});
 /* kết nối / ngắt */
