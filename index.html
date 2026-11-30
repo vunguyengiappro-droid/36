@@ -4355,15 +4355,36 @@ function getRules(){
   return Host.rules;
 }
 function saveRules(){try{localStorage.setItem(rulesKey(),JSON.stringify(getRules()));}catch(e){}}
+let _dl={key:'',v:[],t:0};
+/* quét 3 cột điểm ảnh trên nền: hàng nào xám ở cả 3 cột (và mỏng ≤3px) = dòng kẻ → khớp giấy kẻ mẫu bất kể chèn từ đâu */
+function detectLines(){
+  const W=S.canvasW,H=S.canvasH,pg=S.pages&&S.pages[S.currentPage-1];
+  if(!W||!H||bgCanvas.width!==W||bgCanvas.height!==H)return _dl.v;
+  const key=[S.currentPage,W,H,pg&&pg.imgUrl?pg.imgUrl.length:0,(typeof _chg!=='undefined'?_chg:0)].join('|'),now=Date.now();
+  if(key===_dl.key&&(_dl.v.length||now-_dl.t<2500))return _dl.v;
+  _dl.key=key;_dl.t=now;_dl.v=[];
+  try{
+    const cols=[.2,.5,.8].map(f=>bgCtx.getImageData(Math.round(W*f),0,1,H).data),rows=[];
+    for(let y=0;y<H;y++){let ok=true;
+      for(const d of cols){const o=y*4,r=d[o],g=d[o+1],b=d[o+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);if(mx>195||mx-mn>22){ok=false;break;}}
+      if(ok)rows.push(y);}
+    let a=-1,q=-9;const out=[];
+    for(const y of rows.concat([1e9])){if(y!==q+1){if(a>=0&&q-a<=3)out.push((a+q+1)/2);a=y;}q=y;}
+    _dl.v=out;
+  }catch(e){}
+  return _dl.v;
+}
 function hostLines(){
-  const rs=getRules()[S.currentPage]; if(!rs||!rs.length)return null;
   const r=canvasArea.getBoundingClientRect(); if(r.height<10||r.width<10)return null;
-  const sc=S.scale||1,out=[],W=S.canvasW;
-  for(const q of rs)for(let yy=q.y0+q.sp;yy<q.y0+q.extra-q.sp*0.4;yy+=q.sp){
-    const ny=(Math.round(yy)*sc+S.panY)/r.height; if(ny>-0.02&&ny<1.02)out.push(+ny.toFixed(3));
-  }
-  if(!out.length||out.length>80)return null;
-  return {l:out,x0:+((W*54/952*sc+S.panX)/r.width).toFixed(3),x1:+(((W-W*57/952)*sc+S.panX)/r.width).toFixed(3)};
+  const sc=S.scale||1,W=S.canvasW;
+  let ys=detectLines().slice();
+  if(ys.length<2){ys=[];const rs=getRules()[S.currentPage]||[];       // dự phòng: dòng đã ghi nhớ lúc chèn
+    for(const q of rs)for(let yy=q.y0+q.sp;yy<q.y0+q.extra-q.sp*0.4;yy+=q.sp)ys.push(Math.round(yy));ys.sort((a,b)=>a-b);}
+  if(!ys.length)return null;
+  const l=[];let f=-1;
+  ys.forEach((y,i)=>{const ny=(y*sc+S.panY)/r.height;if(ny>-0.02&&ny<1.02){if(f<0)f=i;l.push(+ny.toFixed(4));}});
+  if(!l.length||l.length>200)return null;
+  return {l,f,n:ys.length,x0:+((W*54/952*sc+S.panX)/r.width).toFixed(3),x1:+(((W-W*57/952)*sc+S.panX)/r.width).toFixed(3)};
 }
 /* ghi nhớ các vùng "chỗ viết" đã chèn (từ nút ➕ trên máy tính hoặc từ điện thoại) để hiện dòng kẻ trên điện thoại */
 (function(){
@@ -4596,12 +4617,23 @@ function phLayout(){
   }
   Ph.r=null;phLines();phHint();if(Ph.pgDrawn!==phPg())phRepaint();
 }
+function phAct(){      // dòng đang viết = dòng kẻ đầu tiên nằm dưới điểm bút hạ xuống
+  const ln=Ph.st.ln;if(!ln||!ln.l||Ph.ay==null)return -1;
+  let k=-1,b=9;for(let i=0;i<ln.l.length;i++){const y=ln.l[i];if(y>=Ph.ay-0.003&&y<b){b=y;k=i;}}return k;
+}
 function phLines(){
   lctx.clearRect(0,0,Ph.tw,Ph.th);const ln=Ph.st.ln;if(!ln||!ln.l)return;
   lctx.strokeStyle=(Ph.bgOn&&Ph.hasBg)?'rgba(0,229,255,.5)':'rgba(255,255,255,.4)';lctx.lineWidth=Ph.Z>1?1.5:1;lctx.beginPath();
   const Z=Ph.Z,W=Ph.tw,H=Ph.th,x0=Math.max(0,(Math.max(0,ln.x0)-Ph.ox)*Z*W),x1=Math.min(W,(Math.min(1,ln.x1)-Ph.ox)*Z*W);
   for(const ny of ln.l){const y=Math.round((ny-Ph.oy)*Z*H)+.5;if(y<-2||y>H+2)continue;lctx.moveTo(x0,y);lctx.lineTo(x1,y);}
   lctx.stroke();
+  const L=ln.l,k=phAct();Ph.ak=k;
+  if(k>=0){
+    const yb=(L[k]-Ph.oy)*Z*H,gap=k>0?(L[k]-L[k-1]):(L.length>1?(L[1]-L[0]):.05),ya=yb-gap*Z*H;
+    lctx.fillStyle='rgba(0,255,159,.13)';lctx.fillRect(x0,ya,Math.max(0,x1-x0),yb-ya);
+    lctx.strokeStyle='#00ff9f';lctx.lineWidth=2;lctx.beginPath();lctx.moveTo(x0,Math.round(yb)+.5);lctx.lineTo(x1,Math.round(yb)+.5);lctx.stroke();
+    lctx.font='bold 12px monospace';lctx.fillStyle='#00ff9f';lctx.fillText('✍ Dòng '+((ln.f||0)+k+1)+(ln.n?'/'+ln.n:''),8,16);
+  }
 }
 function phHint(){
   const h=$('pp-hint');let t='Vẽ ở đây → nét hiện trên máy tính';
@@ -4626,7 +4658,7 @@ function phNorm(e){
   const hx=Ph.ox+x/Ph.Z,hy=Ph.oy+y/Ph.Z;return {x:Math.round(hx*10000),y:Math.round(hy*10000),px:e.clientX-r.left,py:e.clientY-r.top};
 }
 /* Nét vẽ GIỮ LẠI trên bảng (theo từng trang), vẽ cong mượt, gom 1 lần/khung hình */
-Ph.auto=true;Ph.Z=1;Ph.ox=0;Ph.oy=0;Ph.bv={a:1,bx:0,by:0};Ph.sp={};Ph.rd={};Ph.cur=null;Ph.raf=0;Ph.pgDrawn=-1;Ph.r=null;
+Ph.auto=true;Ph.Z=1;Ph.ox=0;Ph.oy=0;Ph.bv={a:1,bx:0,by:0};Ph.sp={};Ph.rd={};Ph.cur=null;Ph.raf=0;Ph.pgDrawn=-1;Ph.r=null;Ph.ay=null;Ph.ak=-1;
 function phBgT(){const Z=Ph.Z,v=Ph.bv;bgImg.style.transform=(Z===1&&v.a===1&&!v.bx&&!v.by)?'':'translate('+((v.bx-Ph.ox)*Z*100)+'%,'+((v.by-Ph.oy)*Z*100)+'%) scale('+(Z*v.a)+')';}
 function phSetZ(z){
   z=Math.max(1,Math.min(4,Math.round(z*2)/2));Ph.Z=z;Ph.ox=Ph.oy=(1-1/z)/2;
@@ -4671,7 +4703,7 @@ function trailDown(px,py){
   const t=Ph.st.tool;if(t!=='pen'&&t!=='eraser'){Ph.cur=null;return;}   // bàn tay / chọn / khoanh: không để lại nét
   const c=(String(Ph.st.color).toLowerCase()==='#111')?'#e8e8e8':Ph.st.color;
   const cur={t,c,w:t==='eraser'?18:Math.max(2,Math.min(10,1.5+Ph.st.size*.5)),p:[[Ph.ox+px/Ph.tw/Ph.Z,Ph.oy+py/Ph.th/Ph.Z]],d:1,te:0};
-  Ph.cur=cur;phList().push(cur);Ph.rd[phPg()]=[];phPaint(cur,1,0,false);
+  Ph.cur=cur;phList().push(cur);Ph.rd[phPg()]=[];phPaint(cur,1,0,false);Ph.ay=cur.p[0][1];phLines();
 }
 function trailMove(px,py){
   const c=Ph.cur;if(!c)return;
@@ -4681,8 +4713,9 @@ function trailUp(){
   if(Ph.raf){cancelAnimationFrame(Ph.raf);Ph.raf=0;}
   phFlushPaint(true);const c=Ph.cur;Ph.cur=null;
   if(c){c.te=Date.now();
-    if(Ph.auto&&c.t==='pen'&&Ph.st.ln&&c.p.length>1){const q=c.p[c.p.length-1];
-      if(q[0]>Ph.ox+0.72/Ph.Z)phView((Ph.ox+0.25/Ph.Z)-q[0],0,1,0.5,0.5);}}
+    if(Ph.auto&&c.t==='pen'&&Ph.st.ln&&c.p.length>1){const q=c.p[c.p.length-1],ln=Ph.st.ln;
+      if(ln.l&&ln.l.length>1&&ln.x1-q[0]<0.03)setTimeout(phNewLine,150);   // viết tới cuối dòng → tự xuống dòng kế
+      else if(q[0]>Ph.ox+0.72/Ph.Z)phView((Ph.ox+0.25/Ph.Z)-q[0],0,1,0.5,0.5);}}
 }
 
 /* ── cảm ứng: 1 ngón = vẽ • 2 ngón = kéo trang + zoom trên máy tính ── */
@@ -4698,6 +4731,7 @@ function phView(dx,dy,z,cx,cy){
   phCmd('view',[dx,dy,z,cx,cy].map(n=>+n.toFixed(5)).join(','));
   {const v=Ph.bv;v.a*=z;v.bx=v.bx*z+cx*(1-z)+dx;v.by=v.by*z+cy*(1-z)+dy;phBgT();}
   const L=phList();if(L.length){for(const st of L)for(const q of st.p){q[0]=cx+(q[0]-cx)*z+dx;q[1]=cy+(q[1]-cy)*z+dy;}phRepaint();}
+  if(Ph.ay!=null)Ph.ay=cy+(Ph.ay-cy)*z+dy;
   const ln=Ph.st.ln;if(ln&&ln.l){ln.l=ln.l.map(y=>cy+(y-cy)*z+dy);ln.x0=cx+(ln.x0-cx)*z+dx;ln.x1=cx+(ln.x1-cx)*z+dx;phLines();}
 }
 /* ↵ xuống dòng: dòng kế tiếp được kéo lên đúng chỗ dòng đang viết, đầu dòng về mép trái cửa sổ */
@@ -4808,6 +4842,7 @@ function phGate(msg,code){
 }
 function onPhState(snap){
   const v=snap.val();if(!v)return;
+  if(v.page!==Ph.st.page)Ph.ay=null;
   Ph.st=Object.assign({},Ph.st,{ln:null,busy:false,app:true},v);phLayout();phSyncUI();
 }
 function phDisconnect(){
